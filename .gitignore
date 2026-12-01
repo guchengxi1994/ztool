@@ -1,0 +1,8 @@
+node_modules/
+dist/
+out/
+config.json
+*.log
+.DS_Store
+design/actual-plugin-ui.png
+design/actual-command.png

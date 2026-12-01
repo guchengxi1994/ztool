@@ -1,0 +1,19 @@
+{
+  "name": "ztool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI 驱动的本地执行助手：统一入口 + MCP 插件",
+  "type": "module",
+  "workspaces": [
+    "app",
+    "plugins/*"
+  ],
+  "scripts": {
+    "start": "npm run start --workspace ztool-app",
+    "test:plugins": "node scripts/test-plugins.mjs",
+    "make:icon": "node scripts/make-icon.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0"
+  }
+}

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src ztool-file:" />
+  <title>壁纸设置</title>
+  <link rel="stylesheet" href="style.css" />
+  <script defer src="wallpaper.js"></script>
+</head>
+<body>
+  <div class="toolbar">
+    <label class="search">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4" stroke-linecap="round"/></svg>
+      <input id="search" type="search" aria-label="搜索壁纸文件名" placeholder="搜索壁纸文件名…" />
+    </label>
+    <form id="folder-form">
+      <label for="folder" class="visually-hidden">图片文件夹路径</label>
+      <input id="folder" type="text" placeholder="图片文件夹路径（留空使用系统图片）" spellcheck="false" autocomplete="off" />
+      <button type="submit" id="refresh">加载文件夹</button>
+    </form>
+  </div>
+  <div class="gallery-header"><h2>图片</h2><span id="count"></span></div>
+  <div id="gallery" aria-busy="true">
+    <p id="empty" role="status">正在加载图片…</p>
+    <div id="grid" aria-label="壁纸图片"></div>
+  </div>
+  <footer>
+    <div><div id="selection">请选择一张图片</div><div id="feedback" role="status"></div></div>
+    <button id="apply" type="button" disabled>设为壁纸</button>
+  </footer>
+</body>
+</html>

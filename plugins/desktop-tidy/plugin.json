@@ -1,0 +1,8 @@
+{
+  "name": "desktop-tidy",
+  "displayName": "桌面整理",
+  "description": "按文件类型整理归档 Windows 桌面上的散落文件",
+  "version": "0.1.0",
+  "runtime": "node",
+  "entry": "index.js"
+}

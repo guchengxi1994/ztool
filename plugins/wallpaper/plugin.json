@@ -1,0 +1,9 @@
+{
+  "name": "wallpaper",
+  "displayName": "壁纸设置",
+  "description": "设置 Windows 桌面壁纸",
+  "version": "0.1.0",
+  "runtime": "node",
+  "entry": "index.js",
+  "ui": "ui/index.html"
+}
