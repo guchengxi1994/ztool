@@ -31,6 +31,7 @@
       <div class="brand"><span class="brand-icon"><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg></span><span>ztool <span class="brand-label">Copilot</span></span></div>
       <nav aria-label="主导航">
         <button id="nav-command" class="nav-button" aria-current="page" type="button"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>工作台</button>
+        <button id="nav-plugins" class="nav-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plugin"/></svg>插件</button>
         <button id="nav-activity" class="nav-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>活动日志</button>
         <button id="nav-settings" class="nav-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>设置</button>
       </nav>
@@ -50,10 +51,15 @@
         <div class="result-heading" role="status"><span id="result-status"></span><span id="result-source"></span></div>
         <pre id="result-text"></pre>
       </section>
-      <section class="plugins" aria-labelledby="plugins-heading">
-        <div class="section-heading"><h2 id="plugins-heading">插件</h2><span id="tool-count"></span></div>
-        <div id="plugin-list" class="plugin-list"><p class="muted">正在加载插件…</p></div>
-      </section>
+    </section>
+
+    <section id="plugins-view" class="view page" aria-labelledby="plugins-title" hidden>
+      <div class="page-heading">
+        <div><h1 id="plugins-title">插件</h1><p>左键进入插件，右键配置权限与运行选项。</p></div>
+        <span id="tool-count"></span>
+        <button id="open-plugins-folder" class="button secondary" type="button">打开插件目录</button>
+      </div>
+      <div id="plugin-list" class="plugin-list"><p class="muted">正在加载插件…</p></div>
     </section>
 
     <section id="plugin-view" class="view" aria-labelledby="plugin-title" hidden>
@@ -90,17 +96,6 @@
         <p id="settings-overrides" class="notice" hidden></p>
         <div class="form-footer"><p id="settings-feedback" role="status"></p><div class="form-buttons"><button id="test-settings" class="button secondary" type="button">测试连接</button><button class="button primary" type="submit">保存设置</button></div></div>
       </form>
-      <section id="plugin-config-section" class="plugin-config-section" aria-labelledby="plugin-config-title" hidden>
-        <div class="page-heading"><div><h2 id="plugin-config-title">插件配置</h2><p>为插件设置各自的服务地址、密钥和运行选项。</p></div></div>
-        <label class="field" for="plugin-config-select">插件<select id="plugin-config-select"></select></label>
-        <form id="plugin-config-form" class="settings-form" hidden>
-          <div id="plugin-config-fields" class="settings-form"></div>
-          <div class="form-footer"><p id="plugin-config-feedback" role="status"></p><button class="button primary" type="submit">保存插件配置</button></div>
-        </form>
-      </section>
-      <div class="page-heading"><div><h2>插件权限</h2><p>插件目录变更会自动同步，权限可逐项撤销。</p></div><button id="open-plugins-folder" class="button secondary" type="button">打开插件目录</button></div>
-      <p id="permission-feedback" class="muted" role="status"></p>
-      <div id="permissions-list"></div>
     </section>
 
     <footer class="window-footer">

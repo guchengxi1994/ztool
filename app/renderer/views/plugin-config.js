@@ -21,9 +21,14 @@ export function initPluginConfig() {
     choices = plugins.filter((plugin) => plugin.configurable);
     const previous = preferred || select.value;
     select.replaceChildren(...choices.map((plugin) => new Option(plugin.displayName, plugin.name)));
-    section.hidden = !choices.length;
+    // 指定插件无配置声明时整节隐藏（单插件设置窗口语义）
+    section.hidden = !choices.length || Boolean(preferred && !choices.some((p) => p.name === preferred));
     if (choices.some((plugin) => plugin.name === previous)) select.value = previous;
-    const plugin = choices.find(({ name }) => name === select.value);
+    // 指定 preferred 时不回退到别的插件：无配置声明的插件应显示空，而不是串到第一个可配置插件
+    const plugin = preferred
+      ? choices.find((p) => p.name === preferred)
+      : choices.find(({ name }) => name === select.value);
+    if (plugin) select.value = plugin.name;
     if (!saving && (preferred || plugin?.generation !== loaded?.generation)) await load(plugin);
     if (preferred && plugin) {
       section.scrollIntoView({ block: 'start' });

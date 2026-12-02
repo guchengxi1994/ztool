@@ -1,5 +1,17 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { z } from 'zod';
+
+/** MCP 扩展：插件 server -> host 的模型补全请求（密钥留主进程） */
+export const CompleteRequestSchema = z.object({
+  method: z.literal('ztool/complete'),
+  params: z.object({
+    messages: z.array(z.any()),
+    tools: z.array(z.any()).optional(),
+    temperature: z.number().optional(),
+  }),
+});
+export const CompleteResultSchema = z.object({ message: z.any() });
 import { watch } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -56,9 +68,9 @@ export class PluginHost {
   constructor({
     pluginsDir, log = console, onEvent = () => {}, onDirective = () => {}, onChange = () => {},
     onUnload = () => {}, gate = null, canStart = () => true, guardPath = null, fsGrants = null, grantFileFor = null,
-    runtimeConfig = () => null,
+    runtimeConfig = () => null, completeBridge = null,
   }) {
-    Object.assign(this, { pluginsDir, log, onEvent, onDirective, onChange, onUnload, gate, canStart, guardPath, fsGrants, grantFileFor, runtimeConfig });
+    Object.assign(this, { pluginsDir, log, onEvent, onDirective, onChange, onUnload, gate, canStart, guardPath, fsGrants, grantFileFor, runtimeConfig, completeBridge });
     this.tools = new Map();
     this.plugins = new Map();
     this.directories = new Map();
@@ -234,8 +246,12 @@ export class PluginHost {
       stderr: plugin.secrets.length ? 'ignore' : 'inherit',
     });
     try {
-      await client.connect(transport, { timeout: 5000 });
-      const { tools } = await client.listTools(undefined, { timeout: 5000 });
+      // 高负载（游戏/编译占 CPU）时冷启动可能超 5s，放宽避免插件间歇性 state=error
+      await client.connect(transport, { timeout: 20_000 });
+      if (this.completeBridge) {
+        client.setRequestHandler(CompleteRequestSchema, (req) => this.completeBridge(plugin, req.params));
+      }
+      const { tools } = await client.listTools(undefined, { timeout: 10_000 });
       plugin.client = client;
       plugin.state = 'ready';
       for (const tool of tools) {

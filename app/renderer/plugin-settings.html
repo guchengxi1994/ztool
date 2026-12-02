@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>插件设置</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="module" src="views/plugin-settings-page.js"></script>
+</head>
+<body>
+  <main id="card">
+    <header class="window-header">
+      <div class="brand"><span class="brand-icon"><svg class="icon" aria-hidden="true"><use href="#i-plugin"/></svg></span><span id="settings-title">插件设置</span></div>
+      <nav aria-label="窗口操作">
+        <button id="settings-close" class="icon-button" type="button" title="关闭" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </nav>
+    </header>
+    <section class="view page" aria-label="插件设置内容">
+      <p id="permission-feedback" class="muted" role="status"></p>
+      <div id="permissions-list"></div>
+      <section id="plugin-config-section" class="plugin-config-section" aria-labelledby="plugin-config-title" hidden>
+        <div class="page-heading"><div><h2 id="plugin-config-title">插件配置</h2><p>服务地址、密钥和运行选项。</p></div></div>
+        <label class="field" for="plugin-config-select" hidden>插件<select id="plugin-config-select"></select></label>
+        <form id="plugin-config-form" class="settings-form" hidden>
+          <div id="plugin-config-fields" class="settings-form"></div>
+          <div class="form-footer"><p id="plugin-config-feedback" role="status"></p><button class="button primary" type="submit">保存插件配置</button></div>
+        </form>
+      </section>
+    </section>
+  </main>
+  <svg aria-hidden="true" class="icon-definitions" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-plugin" viewBox="0 0 24 24"><path d="M9 3v5m6-5v5M6 8h12v4a6 6 0 0 1-12 0zm6 10v3"/></symbol>
+  </svg>
+</body>
+</html>

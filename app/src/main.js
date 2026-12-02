@@ -20,7 +20,7 @@ import { requestCompletion, Router } from './lib/router.js';
 const srcDir = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(srcDir, '../..');
 const pluginPreload = path.join(srcDir, 'plugin-preload.cjs');
-const sizes = { command: [760, 460], plugin: [880, 680], activity: [820, 620], settings: [760, 650] };
+const sizes = { command: [760, 240], plugins: [880, 680], plugin: [880, 680], activity: [820, 620], settings: [760, 650] };
 
 let win;
 let tray;
@@ -411,6 +411,16 @@ async function bootstrap() {
     guardPath: path.join(srcDir, 'lib', 'fs-guard.cjs'),
     grantFileFor: snapshotFile,
     runtimeConfig: (manifest) => pluginConfigs.runtime(manifest.name, manifest.config),
+    // 插件 server 内 agent 的模型通道：MCP ztool/complete 请求回主进程补全
+    completeBridge: async (plugin, params) => {
+      if (!perms.scopeAllowed(plugin.manifest.name, 'llm:complete', plugin.manifest)) {
+        throw new Error('插件未获得权限「调用模型」，请在 设置 → 插件权限 中授权');
+      }
+      const { baseUrl, apiKey, model, useLLM } = config.effective();
+      if (!useLLM) throw new Error('未配置 LLM：请在 设置 → LLM 设置 中配置后重试');
+      const message = await requestCompletion({ baseUrl, apiKey, model }, params, 180_000);
+      return { message };
+    },
   });
   const router = new Router({ host, getConfig: () => config.effective() });
   const runner = new CommandRunner({ router, activity, redact: (value) => config.redact(value) });
@@ -527,6 +537,21 @@ async function bootstrap() {
   });
   handleLauncher('open-plugins-folder', () => shell.openPath(pluginsDir));
   handleLauncher('hide', () => win?.hide());
+  // 工作台高度自适应内容（无结果时上下 padding 对称）
+  handleLauncher('command-height', (height) => {
+    if (activeView !== 'command' || !win) return;
+    const pos = win.getPosition();
+    const [w] = sizes.command;
+    win.setBounds({ x: pos[0], y: pos[1], width: w, height: Math.min(Math.max(Math.round(height), 180), 640) });
+  });
+  ipcMain.handle('ztool:open-plugin-settings', (event, payload) => {
+    if (event.sender !== win?.webContents) return { ok: false, text: '无法验证来源。' };
+    openSettingsWindow(payload?.name);
+    return { ok: true };
+  });
+  ipcMain.on('ztool:close-settings', (event) => {
+    if (event.sender === settingsWin?.webContents) settingsWin.close();
+  });
   handleLauncher('view', (view) => {
     if (!Object.hasOwn(sizes, view)) return;
     activeView = view;
@@ -548,6 +573,17 @@ async function bootstrap() {
     return openPluginWindow(plugin, payload?.url, payload?.mode, () => pluginForSender(event) === plugin)
       .catch((err) => denied(err.message));
   });
+  // 插件 LLM 补全：密钥留在主进程，插件只拿 messages/tools 进、message 出
+  ipcMain.handle('ztool-plugin:complete', (event, payload) => broker(event, ['llm:complete'], async () => {
+    const { baseUrl, apiKey, model, useLLM } = config.effective();
+    if (!useLLM) return denied('未配置 LLM：请在 设置 → LLM 设置 中配置后重试。');
+    const message = await requestCompletion({ baseUrl, apiKey, model }, {
+      messages: Array.isArray(payload?.messages) ? payload.messages : [],
+      ...(Array.isArray(payload?.tools) && payload.tools.length ? { tools: payload.tools } : {}),
+      temperature: payload?.temperature ?? 0.3,
+    }, 180_000);
+    return { ok: true, message };
+  }));
   ipcMain.handle('ztool-plugin:capture-screen', (event) => broker(event, ['screen:capture'], async (plugin, valid) => {
     const displays = screen.getAllDisplays();
     const sources = await desktopCapturer.getSources({
@@ -675,9 +711,12 @@ async function bootstrap() {
   });
   win.webContents.on('did-attach-webview', (_event, guest) => {
     protectPluginContents(guest);
+    guest.on('console-message', (details) => {
+      console.log(`[plugin-ui:${details.level}] ${details.message}`);
+    });
     const id = guest.id;
     const plugin = [...host.plugins.values()].find((candidate) => candidate.session === guest.session);
-    if (activePlugin(plugin)) pluginWebviews.set(id, { plugin, url: plugin.uiUrl });
+    if (activePlugin(plugin)) pluginWebviews.set(id, { plugin, url: plugin.uiUrl, guest });
     guest.once('destroyed', () => pluginWebviews.delete(id));
   });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -739,14 +778,78 @@ async function bootstrap() {
     showWindow();
     win.webContents.send('ztool:open-plugin-ui', openPlugin);
   }
+  // 无按键冒烟深链：ZTOOL_VIEW=plugins 等，配合 scripts/smoke-shot.mjs 只截窗口
+  const openView = process.env.ZTOOL_VIEW;
+  if (openView) {
+    await ready;
+    showWindow();
+    win.webContents.send('ztool:open-view', openView);
+  }
+  const settingsFor = process.env.ZTOOL_SETTINGS;
+  if (settingsFor) {
+    await ready;
+    openSettingsWindow(settingsFor);
+  }
+  // 窗口级自截屏（capturePage，只含本窗口像素，不碰桌面）
+  const shotPath = process.env.ZTOOL_SHOT;
+  if (shotPath) {
+    await ready;
+    setTimeout(async () => {
+      try {
+        const pluginEntry = [...pluginWebviews.values()].find((e) => e.plugin?.manifest?.name === process.env.ZTOOL_OPEN_PLUGIN);
+        // guest 即 WebContents；settingsWin/win 是 BrowserWindow
+        const targetWc = settingsWin && !settingsWin.isDestroyed()
+          ? settingsWin.webContents
+          : (pluginEntry?.guest && !pluginEntry.guest.isDestroyed() ? pluginEntry.guest : win.webContents);
+        const image = await targetWc.capturePage();
+        await fs.writeFile(shotPath, image.toPNG());
+        console.log('[main] smoke shot saved:', shotPath);
+      } catch (err) {
+        console.error('[main] smoke shot failed:', err.message);
+      }
+    }, 1500);
+  }
 }
 
 function handleLauncher(channel, callback) {
   ipcMain.handle(`ztool:${channel}`, (event, value) => {
-    if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {
+    const sender = event.sender;
+    const allowed = sender === win?.webContents || sender === settingsWin?.webContents;
+    if (!allowed || event.senderFrame !== sender.mainFrame) {
       throw new Error('无法验证启动器来源。');
     }
     return callback(value);
+  });
+}
+
+/** 插件设置独立窗口（右键卡片唤起），单例 */
+let settingsWin = null;
+function openSettingsWindow(pluginName) {
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.webContents.send('ztool:settings-plugin', pluginName);
+    settingsWin.show();
+    settingsWin.focus();
+    return;
+  }
+  settingsWin = new BrowserWindow({
+    width: 560,
+    height: 680,
+    frame: false,
+    transparent: true,
+    resizable: true,
+    skipTaskbar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(srcDir, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  settingsWin.on('closed', () => { settingsWin = null; });
+  settingsWin.loadFile(path.join(srcDir, '../renderer/plugin-settings.html')).then(() => {
+    settingsWin?.webContents.send('ztool:settings-plugin', pluginName);
+    settingsWin?.show();
   });
 }
 

@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
  * OS 级强制（macOS TCC / 沙箱）在平台实现层接入，本层只管"哪个插件能不能"。
  */
 export const SCOPES = {
+  'llm:complete': { label: '调用模型', detail: '经主进程使用已配置的 LLM 完成补全（密钥不出主进程）' },
   'screen:capture': { label: '截取屏幕', detail: '读取所有显示器的画面内容' },
   'windows:enumerate': { label: '枚举窗口', detail: '读取可见窗口的位置与大小' },
   'clipboard:write': { label: '写入剪贴板', detail: '把图片等内容放入系统剪贴板' },

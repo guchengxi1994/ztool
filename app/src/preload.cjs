@@ -18,4 +18,9 @@ contextBridge.exposeInMainWorld('ztool', {
   onStatusChanged: (cb) => ipcRenderer.on('ztool:status-changed', () => cb()),
   onExitPluginUI: (cb) => ipcRenderer.on('ztool:exit-plugin-ui', (_event, generation) => cb(generation)),
   onOpenPluginUI: (cb) => ipcRenderer.on('ztool:open-plugin-ui', (_e, name) => cb(name)),
+  onOpenView: (cb) => ipcRenderer.on('ztool:open-view', (_e, view) => cb(view)),
+  openPluginSettings: (payload) => ipcRenderer.invoke('ztool:open-plugin-settings', payload),
+  closeSettings: () => ipcRenderer.send('ztool:close-settings'),
+  onSettingsPlugin: (cb) => ipcRenderer.on('ztool:settings-plugin', (_e, name) => cb(name)),
+  fitCommand: (height) => ipcRenderer.invoke('ztool:command-height', height),
 });

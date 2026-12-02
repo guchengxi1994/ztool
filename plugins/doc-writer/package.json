@@ -1,0 +1,25 @@
+{
+  "name": "ztool-plugin-doc-writer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild ui-src/main.jsx --bundle --outfile=ui/dist/app.js --loader:.jsx=jsx --jsx=automatic --define:process.env.NODE_ENV='production' --minify"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^5.4.0",
+    "@langchain/core": "^1.5.1",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "antd": "^5.21.0",
+    "deepagents": "^1.17.1",
+    "docx": "^9.0.0",
+    "langchain": "^1.6.9",
+    "mammoth": "^1.8.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

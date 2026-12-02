@@ -229,3 +229,46 @@ Enter 复制 / 双击复制 / 保存 / Esc 取消）。
 - 无插件市场，插件按本地可信代码运行
 - 离线匹配只支持简单意图，正经用请配置 LLM
 - 桌面整理会真实移动文件，首次使用建议先说「预演一下整理桌面」
+
+## 文档生成插件（document-agents 迁移）
+
+`plugins/doc-writer/` 端口自 `third_party/document-agents-main/`，按"只留主干"原则迁移：
+
+**保留的主干设计**
+- Prompt 分层合并（system → template → task），模板端口自 `config/templates/project-proposal`
+  （含输出纪律 A-E 与标题层级规则），存为 `templates/project-proposal.json`
+- Harness 白名单素材工具：模型只能经 `list_materials` / `read_material` 接触素材，
+  引用以 [n] 标注并汇总引用清单
+- 大纲确认 interrupt → 逐章生成（tool-calling 循环读素材）→ reviewer 一致性检查 → 导出
+- DOCX 导出（`docx` 库，markdown 主干语法：标题/段落/列表/加粗）
+
+**砍掉的中间件**：PostgreSQL、MinIO/OpenDAL、MinerU、unoserver、sandbox、React web、
+FastAPI——素材直读本地授权目录（fs-guard + JIT 文件夹授权），LLM 走平台桥接
+`ztoolPlugin.complete()`（新增 `llm:complete` scope，密钥留主进程），UI 为插件自带页面。
+
+**入口**：工作台卡片 / 输入"文档生成" / NL"生成一份…建议书"（`doc_generate` 工具经
+structuredContent 指令开工作台并预填主题）。导出落 `~/Documents/ztool-docs`（声明 scope）。
+素材支持 txt/md/docx（mammoth 提取）；PDF 解析未迁移（原依赖 MinerU）。
+
+**导航结构**：工作台只保留输入与结果，高度自适应内容（无结果时上下 padding 对称）；
+插件独立成「插件」导航模块——左键卡片进入插件，**右键开独立设置窗口**
+（该插件的权限逐项开关 + 运行配置，原设置页两节已迁入；单例窗口，Esc/× 关闭）。
+
+**冒烟截屏只截窗口**：`scripts/smoke-shot.mjs` 编排启动 app，由主进程
+`capturePage` 自截本窗口像素（PrintWindow 对透明窗口有黑块缺陷，弃用），
+不截桌面、不模拟按键；`ZTOOL_VIEW=plugins` / `ZTOOL_SETTINGS=<name>` 深链切视图。
+
+**插件 UI 独立于 app**：webview 隔离进程，插件可用任意 UI 库。doc-writer 用
+React + Ant Design（`ui-src/`），esbuild 打包到 `ui/dist/`（离线自包含，改 UI 后跑
+`npm run build --workspace ztool-plugin-doc-writer`）。
+
+**执行层 = deepagents（JS）**：宏观线性（大纲→逐章→审查）但**每步是真 agent**——
+`draft_outline` / `draft_chapter` / `review_doc` 各跑一个 `createDeepAgent`，步内
+tool-use（素材 read/grep/list 白名单）、上下文 summarization 由 harness 负责；
+章节级 3 路并发在 UI 编排层。模型经 MCP 扩展请求 `ztool/complete`（server→client）
+回主进程补全：`BridgeChatModel`（`bridge-model.js`）适配 LangChain BaseChatModel，
+密钥不出主进程、`llm:complete` scope 照查。大纲 interrupt 与导出留在 UI。
+
+版本坑（已适配，升级时注意）：deepagents 1.17 移除了 0.7 文档里的
+`todoListMiddleware`（用默认 middleware 栈）；@langchain/core 1.5 移除
+`Runnable.bind`，`bindTools` 需自实现（返回携带 tools 的新实例）。

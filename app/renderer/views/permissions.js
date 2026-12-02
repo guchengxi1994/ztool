@@ -3,6 +3,7 @@ export function initPermissions() {
   const feedback = document.getElementById('permission-feedback');
   let request = 0;
   let busy = false;
+  let filterName = null; // 抽屉模式：只渲染右键选中的插件
 
   function element(tag, text, className) {
     const item = document.createElement(tag);
@@ -11,14 +12,16 @@ export function initPermissions() {
     return item;
   }
 
-  async function refresh() {
+  async function refresh(onlyName) {
+    if (onlyName !== undefined) filterName = onlyName;
     const current = ++request;
     try {
       const { plugins } = await window.ztool.permissions();
       if (request !== current) return;
+      const shown = filterName ? plugins.filter((p) => p.name === filterName) : plugins;
       list.replaceChildren();
-      if (!plugins.length) list.append(element('p', '暂无插件。', 'notice'));
-      for (const plugin of plugins) render(plugin);
+      if (!shown.length) list.append(element('p', '暂无插件。', 'notice'));
+      for (const plugin of shown) render(plugin);
     } catch {
       if (request === current) feedback.textContent = '无法读取插件权限。';
     }
@@ -80,7 +83,8 @@ export function initPermissions() {
     list.append(box);
   }
 
-  document.getElementById('open-plugins-folder').onclick = async () => {
+  const folderButton = document.getElementById('open-plugins-folder');
+  if (folderButton) folderButton.onclick = async () => {
     try {
       feedback.textContent = await window.ztool.openPluginsFolder();
     } catch {

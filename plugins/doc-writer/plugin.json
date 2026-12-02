@@ -1,0 +1,12 @@
+{
+  "name": "doc-writer",
+  "displayName": "文档生成",
+  "description": "基于素材与模板生成带引用的正式文档（项目建议书等）：大纲确认 → 分段生成 → reviewer 检查 → 导出 DOCX",
+  "version": "0.1.0",
+  "entry": "index.js",
+  "ui": "ui/index.html",
+  "permissions": [
+    "llm:complete",
+    "fs:write:~/Documents/ztool-docs"
+  ]
+}

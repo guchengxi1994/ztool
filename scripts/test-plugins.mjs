@@ -273,5 +273,76 @@ try {
   await fs.rm(hotRoot, { recursive: true, force: true });
 }
 
+console.log('\n== 9. doc-writer 主干：模板 / 素材白名单 / DOCX 导出 ==');
+// 主 host 在前文已 shutdown，这里用独立活宿主
+const docHost = new PluginHost({ pluginsDir: path.join(root, 'plugins'), log: { log() {}, warn() {}, error() {} } });
+await docHost.init();
+const tpl = await docHost.callTool('doc_writer__list_templates', {});
+check('模板列表含 project-proposal', tpl.ok && /project-proposal/.test(tpl.text));
+const matDir = path.join(root, 'scripts', 'fixtures', 'doc-materials');
+const lm = await docHost.callTool('doc_writer__list_materials', { folder: matDir });
+check('素材列表', lm.ok && JSON.parse(lm.text).length >= 1, lm.text.slice(0, 60));
+const first = JSON.parse(lm.text)[0];
+const rm = await docHost.callTool('doc_writer__read_material', { path: first.path });
+check('素材读取含事实数值', rm.ok && rm.text.includes('120'));
+const ex = await docHost.callTool('doc_writer__export_docx', {
+  markdown: '# 测试文档\n\n## 第一章\n\n正文**加粗**。\n\n- 条目一\n- 条目二',
+  title: 'ztool-test-doc',
+});
+check('DOCX 导出', ex.ok, ex.text.slice(0, 80));
+if (ex.ok) {
+  const buf = await fs.readFile(ex.text.trim());
+  check('DOCX zip 魔数 PK', buf[0] === 0x50 && buf[1] === 0x4b);
+  await fs.rm(ex.text.trim(), { force: true });
+}
+await docHost.shutdown();
+
+console.log('\n== 10. deepagents 执行层：BridgeChatModel 转换 + agent invoke（stub 模型，无 LLM）==');
+const { BridgeChatModel } = await import('../plugins/doc-writer/bridge-model.js');
+const { HumanMessage, ToolMessage, AIMessage } = await import('@langchain/core/messages');
+let captured = null;
+const fakeMcp = {
+  server: {
+    request: async (req) => {
+      captured = req;
+      return {
+        message: {
+          content: 'final',
+          tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_material', arguments: '{"path":"x"}' } }],
+        },
+      };
+    },
+  },
+};
+const bridge = new BridgeChatModel(fakeMcp);
+const gen = await bridge._generate([
+  new HumanMessage('hi'),
+  new AIMessage({ content: '', tool_calls: [{ id: 'c0', name: 'grep_materials', args: { pattern: 'p' }, type: 'tool_call' }] }),
+  new ToolMessage({ content: 'hit', tool_call_id: 'c0' }),
+], { tools: [{ type: 'function', function: { name: 'read_material', description: 'd', parameters: { type: 'object', properties: {} } } }] });
+check('请求 method 为 ztool/complete', captured?.method === 'ztool/complete');
+check('消息角色转换 human/ai/tool', captured.params.messages.map((m) => m.role).join(',') === 'user,assistant,tool');
+check('ai tool_calls 转 OpenAI 格式', captured.params.messages[1].tool_calls?.[0]?.function?.name === 'grep_materials');
+check('tool_call_id 保留', captured.params.messages[2].tool_call_id === 'c0');
+check('响应 tool_calls 解析回 AIMessage', gen.generations[0].message.tool_calls?.[0]?.name === 'read_material');
+check('bindTools 存在（agent 节点要求）', typeof bridge.bindTools === 'function');
+
+const { createDeepAgent } = await import('deepagents');
+const { tool: lcTool } = await import('langchain');
+const { z: zz } = await import('zod');
+class StubModel extends BridgeChatModel {
+  async _generate() {
+    const { AIMessage: AM } = await import('@langchain/core/messages');
+    return { generations: [{ text: 'ok', message: new AM('ok') }] };
+  }
+}
+const stubAgent = createDeepAgent({
+  model: new StubModel(fakeMcp),
+  tools: [lcTool(async () => 'x', { name: 't', description: 't', schema: zz.object({}) })],
+  systemPrompt: 'test',
+});
+const inv = await stubAgent.invoke({ messages: [{ role: 'user', content: 'hi' }] });
+check('deepagents invoke 闭环', inv.messages[inv.messages.length - 1].content === 'ok');
+
 console.log(failed ? '\n存在失败项 ✗' : '\n全部通过 ✓');
 process.exit(failed ? 1 : 0);

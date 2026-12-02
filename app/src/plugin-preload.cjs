@@ -24,4 +24,6 @@ contextBridge.exposeInMainWorld('ztoolPlugin', {
   /** JIT 文件夹授权：弹系统选目录框，用户选中即授权，返回 { ok, path } */
   requestFolder: (mode) => ipcRenderer.invoke('ztool-plugin:request-folder', { mode }),
   readImage: (path) => ipcRenderer.invoke('ztool-plugin:read-image', path),
+  /** LLM 补全（主进程持密钥）：{ messages, tools? } -> { ok, message } */
+  complete: (payload) => ipcRenderer.invoke('ztool-plugin:complete', payload),
 });

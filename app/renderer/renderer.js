@@ -1,14 +1,12 @@
 import { initActivity } from './views/activity.js';
 import { initSettings } from './views/settings.js';
-import { initPermissions } from './views/permissions.js';
-import { initPluginConfig } from './views/plugin-config.js';
 
 const byId = (id) => document.getElementById(id);
 const input = byId('input');
 const runButton = byId('run');
 const pluginList = byId('plugin-list');
 const pluginContent = byId('plugin-content');
-const views = ['command', 'plugin', 'activity', 'settings'];
+const views = ['command', 'plugins', 'plugin', 'activity', 'settings'];
 const modeLabels = { llm: 'LLM', fallback: '离线匹配' };
 let activeView = 'command';
 let meta;
@@ -17,8 +15,6 @@ let composing = false;
 let openedPlugin;
 const activity = initActivity();
 const settings = initSettings(refreshStatus);
-const permissions = initPermissions();
-const pluginConfig = initPluginConfig();
 
 function icon(name) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -56,11 +52,23 @@ function setView(view) {
   if (view === 'command') input.focus({ preventScroll: true });
   if (view === 'plugin') byId('plugin-back').focus();
   if (view === 'activity') activity.load();
-  if (view === 'settings') {
-    settings.load();
-    permissions.refresh();
-    pluginConfig.refresh(meta?.plugins || []);
-  }
+  if (view === 'settings') settings.load();
+  if (view === 'command') fitCommand();
+}
+
+// 右键卡片 / 插件视图配置按钮：设置开独立窗口，不挤占插件列表
+function openPluginSettings(plugin) {
+  window.ztool.openPluginSettings({ name: plugin.name, generation: plugin.generation });
+}
+
+// 工作台高度跟随内容：无结果时上下 padding 对称，有结果时向下长高
+function fitCommand() {
+  requestAnimationFrame(() => {
+    const cv = byId('command-view');
+    if (!cv || activeView !== 'command') return;
+    const delta = cv.scrollHeight - cv.clientHeight;
+    window.ztool.fitCommand(document.documentElement.clientHeight + delta);
+  });
 }
 
 async function refreshStatus() {
@@ -80,7 +88,7 @@ async function refreshStatus() {
     key.hidden = !meta.shortcut;
     byId('shortcut-label').textContent = meta.shortcut ? '唤起工作台' : '快捷键不可用';
     renderPlugins();
-    if (activeView === 'settings') pluginConfig.refresh(meta.plugins);
+    if (activeView === 'command') fitCommand();
   } catch {
     model.textContent = '状态获取失败';
     pluginList.replaceChildren(node('p', 'muted', '暂时无法读取插件列表。'));
@@ -108,6 +116,10 @@ function renderPlugins() {
     }
     card.append(mark, ident, icon('right'));
     card.addEventListener('click', () => openPlugin(plugin));
+    card.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      openPluginSettings(plugin);
+    });
     pluginList.append(card);
   }
 }
@@ -118,13 +130,13 @@ function openPlugin(plugin) {
     return;
   }
   if (plugin.state !== 'ready') {
-    showResult('error', plugin.error || (plugin.supported ? '可在设置 → 插件权限启用此插件。' : '此插件不支持当前平台。'));
+    showResult('error', plugin.error || (plugin.supported ? '可在插件模块右键启用此插件。' : '此插件不支持当前平台。'));
     return;
   }
   openedPlugin = plugin.generation;
   byId('plugin-title').textContent = plugin.displayName;
   byId('open-plugin-config').hidden = !plugin.configurable;
-  byId('open-plugin-config').onclick = () => showPluginConfig(plugin);
+  byId('open-plugin-config').onclick = () => openPluginSettings(plugin);
   pluginContent.replaceChildren();
   if (plugin.uiUrl) {
     const webview = document.createElement('webview');
@@ -144,8 +156,7 @@ function openPlugin(plugin) {
 }
 
 function showPluginConfig(plugin) {
-  setView('settings');
-  pluginConfig.refresh(meta?.plugins || [], plugin.name);
+  openPluginSettings(plugin);
 }
 
 function renderToolList(plugin) {
@@ -177,6 +188,7 @@ function showResult(status, text = '', via = '') {
   byId('result-status').textContent = labels[status];
   byId('result-source').textContent = modeLabels[via] || '';
   byId('result-text').textContent = text;
+  fitCommand();
 }
 
 function syncSubmit() {
@@ -220,7 +232,7 @@ input.addEventListener('keydown', (event) => {
 });
 byId('hide').addEventListener('click', () => window.ztool.hide());
 byId('plugin-back').addEventListener('click', () => setView('command'));
-for (const name of ['command', 'activity', 'settings']) {
+for (const name of ['command', 'plugins', 'activity', 'settings']) {
   byId(`nav-${name}`).addEventListener('click', () => {
     if (name !== activeView) setView(name);
   });
@@ -242,7 +254,9 @@ window.ztool.onExitPluginUI((generation) => {
 window.ztool.onStatusChanged(async () => {
   await refreshStatus();
   if (activeView === 'activity') activity.load();
-  if (activeView === 'settings') permissions.refresh();
+});
+window.ztool.onOpenView((view) => {
+  if (views.includes(view)) setView(view);
 });
 window.ztool.onOpenPluginUI(async (name) => {
   if (!meta) await refreshStatus();
