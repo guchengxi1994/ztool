@@ -1,0 +1,11 @@
+id: requirement-extraction
+name: 需求提取
+version: 1.0.0
+description: 从已授权项目素材中提取约束、要求和验收事实。
+inputs:
+  - material_context
+outputs:
+  - requirements
+permissions:
+  network: false
+  filesystem: workspace

@@ -1,0 +1,11 @@
+id: project-planning
+name: 项目规划
+version: 1.0.0
+description: 将需求事实组织为可执行的项目规划内容。
+inputs:
+  - requirements
+outputs:
+  - project_section
+permissions:
+  network: false
+  filesystem: workspace

@@ -25,6 +25,7 @@ export default function App() {
   const [review, setReview] = useState('');
   const [assembled, setAssembled] = useState('');
   const [outPath, setOutPath] = useState('');
+  const [required, setRequired] = useState('');
   const [error, setError] = useState('');
   const [progress, setProgress] = useState({ done: 0, total: 0, title: '' });
 
@@ -62,6 +63,7 @@ export default function App() {
     setBusy(true); setError(''); setLog([]); setOutPath('');
     try {
       const template = JSON.parse((await call('get_template', { id: tplId })).text);
+      setRequired((template.materialFolders || []).filter((f) => f.name.includes('必需')).map((f) => f.name).join('、'));
       await loadMaterials();
       say('生成大纲（agent）…');
       const m = await call('draft_outline', { topic, templateId: tplId, folder: folder.trim() });
@@ -78,27 +80,32 @@ export default function App() {
     const refs = [];
     try {
       const template = JSON.parse((await call('get_template', { id: tplId })).text);
-      const titles = outline.split(/\r?\n/).filter((l) => /^##\s+/.test(l)).map((l) => l.replace(/^##\s+/, '').trim());
-      const chapters = titles.length ? titles : template.sections.map((s) => s.title);
+      // 章节序/依赖来自 workspace.modules（原模板结构）；3 路并发但尊重 depends_on
+      const chapters = template.modules;
       setStage(1);
-      // 3 路并发写章节（保序）：不用 deepagents 也能拿到 subagents 的速度收益
       const parts = new Array(chapters.length);
-      const queue = chapters.map((_, i) => i);
+      const ready = {};
+      const pending = chapters.map((m, i) => ({ ...m, i }));
       let done = 0;
       const workers = Array.from({ length: Math.min(3, chapters.length) }, async () => {
-        while (queue.length) {
-          const i = queue.shift();
-          const title = chapters[i];
-          say(`生成章节 ${i + 1}/${chapters.length}：${title}`);
-          const r = await call('draft_chapter', { topic, templateId: tplId, folder: folder.trim(), outline, title });
+        while (pending.length) {
+          const idx = pending.findIndex((m) => (m.dependsOn || []).every((d) => ready[d] !== undefined));
+          if (idx < 0) { await new Promise((r) => setTimeout(r, 250)); continue; }
+          const [mod] = pending.splice(idx, 1);
+          say(`生成章节 ${mod.i + 1}/${chapters.length}：${mod.name}`);
+          const upstream = Object.fromEntries((mod.dependsOn || []).map((d) => [d, ready[d]]));
+          const r = await call('draft_chapter', {
+            topic, templateId: tplId, folder: folder.trim(), outline, title: mod.name, upstream,
+          });
           if (!r.ok) throw new Error(r.text);
-          parts[i] = r.text.trim();
+          parts[mod.i] = r.text.trim();
+          ready[mod.id] = parts[mod.i];
           for (const p of r.structured?.refs || []) {
-            const idx = materials.findIndex((x) => x.path === p);
-            if (idx >= 0 && !refs.includes(idx + 1)) refs.push(idx + 1);
+            const idx2 = materials.findIndex((x) => x.path === p);
+            if (idx2 >= 0 && !refs.includes(idx2 + 1)) refs.push(idx2 + 1);
           }
           done += 1;
-          setProgress({ done, total: chapters.length, title });
+          setProgress({ done, total: chapters.length, title: mod.name });
         }
       });
       await Promise.all(workers);
@@ -151,6 +158,7 @@ export default function App() {
               <Input style={{ minWidth: 320 }} prefix={<FolderOpenOutlined />} placeholder="素材文件夹（留空 = 无素材模式）" value={folder} onChange={(e) => setFolder(e.target.value)} disabled={busy} />
               <Button onClick={loadMaterials} disabled={busy}>加载素材</Button>
             </Space>
+            {required && <Typography.Text type="warning" style={{ fontSize: 12 }}>必需素材：{required}</Typography.Text>}
             {materials.length > 0 && (
               <Space wrap size={4}>
                 {materials.map((m, i) => <Tag key={m.path} color="geekblue">[{i + 1}] {m.name}</Tag>)}

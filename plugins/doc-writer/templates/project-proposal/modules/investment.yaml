@@ -1,0 +1,64 @@
+id: investment
+name: 投资估算
+type: data
+depends_on:
+  - construction
+  - testing-acceptance
+inputs:
+  - name: construction_scope
+    source: construction.construction_scope
+  - name: testing_plan
+    source: testing-acceptance.testing_plan
+outputs:
+  investment_summary: object
+agent: proposal-writer
+prompt:
+  base: proposal-writing
+  append: |
+    ## 写作要求
+
+    ### 章节定位
+    本章估算项目总投资，包括各分项费用和资金来源。金额仅引用报价表中的数值。
+
+    ### 上游产物引用
+    本章在以下上游章节的基础上撰写，其正文已由 Harness 根据依赖注入上下文（即使尚未生成，工作流到达本节点时上游产物必然已就绪），请直接依据、不要重复整段转述：
+    - @artifact:construction —— 建设范围，费用分项的依据
+
+    ### 工具使用
+    金额必须且只能引用报价表中的数值——用 material.search 检索费用项、material.get_table 读取报价表、material.get_excerpt 核对上下文。报价表未列出的费用一律不编造。
+    以下工具由 Harness 授权，Agent 按需调用：
+    - @tool:material.search
+    - @tool:material.get_table
+    - @tool:material.get_excerpt
+
+    ### 需要包含的小节及内容要点
+
+    1. **投资估算**
+       - 给出项目总投资估算金额
+       - 用表格列出分项投资估算
+       - 表格列：序号 | 费用项目 | 金额 | 说明
+       - 费用项目按报价表中的功能项逐一列出
+
+    2. **资金来源**
+       - 说明资金来源渠道
+       - 按审批结果落实
+
+    ### 写作风格
+    - 每个小节直接用二级标题展开，不要插入只重复章节名的二级标题作为过渡
+    - 金额仅引用报价表数值，报价表未列出的费用项直接省略
+    - 投资估算表和分项表用表格呈现
+    - 金额单位明确（元/万元）
+    - 正文是纯粹的文档内容——不要写"上述投资估算严格依据报价表""未编造任何额外费用"等元说明，直接呈现数据
+
+    ### 参考句式
+    - "本项目总投资估算为人民币……元"
+    - "项目资金来源按照……计划和审批结果落实"
+skills:
+  - excel-analysis
+  - proposal-writing
+
+context:
+  materials:
+    - requirements
+    - quotation
+    - data

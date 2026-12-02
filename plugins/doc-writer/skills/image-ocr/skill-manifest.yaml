@@ -1,0 +1,22 @@
+id: image-ocr
+name: 图片OCR
+version: 1.0.0
+description: |
+  从 DOCX 文件中提取嵌入图片，调用 Qwen-VL 多模态模型进行文字识别。
+  当需求材料或参考文档以截图/图片形式嵌入时使用此技能提取文字内容。
+inputs:
+  - material_id
+outputs:
+  - ocr_text
+permissions:
+  network: true
+  filesystem: workspace
+prompt:
+  append: |
+    可用能力：image-ocr —— 从素材 DOCX 中提取嵌入图片并 OCR 识别文字。
+    调用 skill_execute(skill_id="image-ocr") 并传入 arguments={"file_path": "DOCX文件路径"}。
+    使用场景：
+    1. 需求文档以截图形式嵌入时，提取图片中的文字
+    2. 参考资料包含流程图、架构图时，提取图中文字描述
+    3. 报价材料中有扫描件图片时，提取表格数据
+    注意：OCR 结果可能存在识别误差，重要数据应与原文交叉验证。

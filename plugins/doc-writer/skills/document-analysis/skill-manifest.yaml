@@ -1,0 +1,11 @@
+id: document-analysis
+name: 文档分析
+version: 1.0.0
+description: 读取解析后的文档结构和文本片段。
+inputs:
+  - material_id
+outputs:
+  - structured_facts
+permissions:
+  network: false
+  filesystem: workspace

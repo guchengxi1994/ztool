@@ -1,0 +1,12 @@
+id: proposal-writing
+name: 项目建议书写作
+version: 1.0.0
+description: 根据已授权素材生成正式项目文档章节。
+inputs:
+  - instruction
+  - material_context
+outputs:
+  - artifact
+permissions:
+  network: false
+  filesystem: workspace

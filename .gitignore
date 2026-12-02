@@ -1,6 +1,7 @@
 node_modules/
-dist/
-out/
+# 只忽略根级构建目录；插件 ui/dist 是随插件分发的产物，必须进 git
+/dist/
+/out/
 config.json
 *.log
 .DS_Store

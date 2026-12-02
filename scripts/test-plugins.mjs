@@ -279,6 +279,11 @@ const docHost = new PluginHost({ pluginsDir: path.join(root, 'plugins'), log: { 
 await docHost.init();
 const tpl = await docHost.callTool('doc_writer__list_templates', {});
 check('模板列表含 project-proposal', tpl.ok && /project-proposal/.test(tpl.text));
+const gt = await docHost.callTool('doc_writer__get_template', { id: 'project-proposal' });
+const tplObj = gt.ok ? JSON.parse(gt.text) : {};
+check('workspace+14 模块完整端口', gt.ok && tplObj.modules?.length === 14, String(tplObj.modules?.length));
+check('模块依赖保留（functional-req ← construction）', Boolean(tplObj.modules?.find((m) => m.id === 'functional-req')?.dependsOn?.includes('construction')));
+check('必需素材角色保留', (tplObj.materialFolders || []).some((f) => f.name.includes('必需')));
 const matDir = path.join(root, 'scripts', 'fixtures', 'doc-materials');
 const lm = await docHost.callTool('doc_writer__list_materials', { folder: matDir });
 check('素材列表', lm.ok && JSON.parse(lm.text).length >= 1, lm.text.slice(0, 60));

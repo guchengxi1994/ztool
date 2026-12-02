@@ -1,0 +1,82 @@
+id: benefits
+name: 效益分析
+type: document
+depends_on:
+  - investment
+  - objectives
+  - testing-acceptance
+inputs:
+  - name: investment_summary
+    source: investment.investment_summary
+  - name: project_goals
+    source: objectives.project_goals
+  - name: testing_plan
+    source: testing-acceptance.testing_plan
+outputs:
+  benefit_analysis: object
+agent: proposal-writer
+prompt:
+  base: proposal-writing
+  append: |
+    ## 写作要求
+
+    ### 章节定位
+    本章从多个维度分析项目建成后的预期效益，并对主要风险进行分析。效益分析要合理、有据，避免过度承诺。
+
+    ### 上游产物引用
+    本章在以下上游章节的基础上撰写，其正文已由 Harness 根据依赖注入上下文（即使尚未生成，工作流到达本节点时上游产物必然已就绪），请直接依据、不要重复整段转述：
+    - @artifact:investment —— 投资估算，经济效益分析的基础
+    - @artifact:objectives —— 建设目标，效益对标依据
+
+    ### 工具使用
+    效益基准与风险案例可联网检索参考；不编造具体金额，经济效益以定性表述为主。
+    以下工具由 Harness 授权，Agent 按需调用：
+    - @tool:web.search
+
+    ### 需要包含的小节及内容要点
+
+    1. **经济效益**
+       - 节约的人力成本（减少材料往返、重复沟通）
+       - 效率提升带来的间接效益
+       - 注意：不要编造具体的金额数字
+
+    2. **管理效益**
+       - 业务流程规范化带来的管理提升
+       - 信息集中沉淀带来的可追溯性
+       - 工作人员效率提升
+
+    3. **社会效益**
+       - 对服务对象的便利性提升
+       - 信息透明度和可及性提高
+       - 对行业或区域的示范效应
+
+    4. **风险与应对**
+       - 用表格列出主要风险和应对措施
+       - 表格列：风险类型 | 风险描述 | 应对措施
+       - 常见风险：需求变更、进度延迟、技术风险、人员变动等
+       - 应对措施要具体、可操作
+
+    ### 写作风格
+    - 每个小节直接用二级标题展开，不要插入只重复章节名的二级标题作为过渡
+    - 效益分析分三个维度（经济、管理、社会）展开
+    - 效益描述要合理、可信，避免过度承诺
+    - 不使用"极大提升""彻底改变"等夸张表述
+    - 风险与应对必须用表格呈现
+    - 风险识别要客观，应对措施要可行
+
+    ### 参考句式
+    - 效益："项目建成后可减少……和……，提升……效率"
+    - 风险："用表格列出风险类型、描述和应对措施"
+    - "系统通过消息推送、短信和网页通知及时触达关键业务，提交、审核、回复和发布过程同步留痕"
+skills:
+  - project-planning
+  - proposal-writing
+
+tools:
+  - web-search
+
+context:
+  materials:
+    - requirements
+    - quotation
+    - data

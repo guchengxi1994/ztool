@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { Document, Packer, Paragraph, TextRun, HeadingLevel } from 'docx';
 import mammoth from 'mammoth';
+import { parse as parseYaml } from 'yaml';
 // 重依赖懒加载：deepagents/langchain 冷启动慢，不能拖垮插件连接握手
 let heavyPromise = null;
 const loadHeavy = () => (heavyPromise ??= Promise.all([
@@ -104,21 +105,32 @@ async function exportDocx({ markdown, title, fileName }) {
 
 const server = new McpServer({ name: 'doc-writer', version: '0.1.0' });
 
-server.tool('list_templates', '列出可用文档模板', {}, async () => {
+server.tool('list_templates', '列出可用文档模板（workspace + modules 两层 YAML，原样端口自 document-agents）', {}, async () => {
   try {
-    const files = await fs.readdir(TPL_DIR);
+    const dirs = await fs.readdir(TPL_DIR, { withFileTypes: true });
     const list = [];
-    for (const f of files.filter((x) => x.endsWith('.json'))) {
-      const t = JSON.parse(await fs.readFile(path.join(TPL_DIR, f), 'utf8'));
-      list.push({ id: t.id, name: t.name, description: t.description, sections: t.sections.length });
+    for (const d of dirs.filter((x) => x.isDirectory())) {
+      const ws = await loadWorkspace(d.name).catch(() => null);
+      if (ws) list.push({
+        id: ws.id, name: ws.name, description: ws.description,
+        sections: ws.moduleDocs.length, materialFolders: ws.material_folders || [],
+      });
     }
     return ok(JSON.stringify(list));
   } catch (err) { return fail(err); }
 });
 
-server.tool('get_template', '读取模板全文（prompt 分层与章节指导）', { id: z.string() }, async ({ id }) => {
+server.tool('get_template', '读取模板结构：workspace system、模块顺序/依赖/素材角色（章节 prompt 在服务端解析）', { id: z.string() }, async ({ id }) => {
   try {
-    return ok(await fs.readFile(path.join(TPL_DIR, `${id.replace(/[^\w-]/g, '')}.json`), 'utf8'));
+    const ws = await loadWorkspace(id);
+    return ok(JSON.stringify({
+      id: ws.id, name: ws.name, description: ws.description, version: ws.version,
+      exportFormat: ws.export_format, materialFolders: ws.material_folders || [],
+      system: ws.prompt?.system || '',
+      modules: ws.moduleDocs.map((m) => ({
+        id: m.id, name: m.name, dependsOn: m.depends_on || [], contextMaterials: m.context?.materials || [],
+      })),
+    }));
   } catch (err) { return fail(err); }
 });
 
@@ -214,44 +226,78 @@ async function runAgent(agent, user) {
   return typeof last.content === 'string' ? last.content : (last.content || []).map((c) => c.text || '').join('');
 }
 
-const getTpl = async (id) => JSON.parse(await fs.readFile(path.join(TPL_DIR, `${String(id).replace(/[^\w-]/g, '')}.json`), 'utf8'));
+// ---- 模板层：原样端口 document-agents 的 workspace + modules YAML ----
+const SKILLS_DIR = path.join(HERE, 'skills');
+
+async function loadWorkspace(id) {
+  const dir = path.join(TPL_DIR, String(id).replace(/[^\w-]/g, ''));
+  const ws = parseYaml(await fs.readFile(path.join(dir, 'workspace-template.yaml'), 'utf8'));
+  ws.moduleDocs = [];
+  for (const mid of ws.modules || []) {
+    ws.moduleDocs.push(parseYaml(await fs.readFile(path.join(dir, 'modules', `${mid}.yaml`), 'utf8')));
+  }
+  return ws;
+}
+
+// 原 prompt_resolver 语义：base/skills 是 additive 层；内置 skill 仅 manifest，
+// 无 body 时回退为 description（_skill_layer 的 fallback）
+async function skillLayer(id) {
+  try {
+    const spec = parseYaml(await fs.readFile(path.join(SKILLS_DIR, String(id).replace(/[^\w-]/g, ''), 'skill-manifest.yaml'), 'utf8'));
+    return `可用能力：${id} —— ${spec.description || ''}`;
+  } catch {
+    return '';
+  }
+}
+
+async function resolveChapterSystem(ws, mod) {
+  const layers = [ws.prompt?.system || ''];
+  if (mod.prompt?.base) layers.push(await skillLayer(mod.prompt.base));
+  for (const s of mod.skills || []) layers.push(await skillLayer(s));
+  if (mod.prompt?.append) layers.push(mod.prompt.append);
+  return layers.filter(Boolean).join('\n\n');
+}
 
 server.tool(
   'draft_outline',
-  'agent 产出章节大纲（deepagents 步内规划）',
+  'agent 产出章节大纲（deepagents 步内规划；章节序来自 workspace.modules）',
   { topic: z.string(), templateId: z.string(), folder: z.string().optional() },
   async ({ topic, templateId, folder }) => {
     try {
-      const tpl = await getTpl(templateId);
+      const ws = await loadWorkspace(templateId);
       const refs = [];
-      const agent = await makeAgent(server, tpl.prompt.system + '\n当前阶段：只输出章节大纲（## 章节标题行），不要正文。', refs, folder || '');
+      const agent = await makeAgent(server, (ws.prompt?.system || '') + '\n当前阶段：只输出章节大纲（## 章节标题行），不要正文。', refs, folder || '');
       const list = folder ? await listMaterials(folder).catch(() => '[]') : '[]';
       const names = JSON.parse(list).map((m, i) => `[${i + 1}] ${m.name}`).join('\n') || '（无素材）';
-      return ok(await runAgent(agent, `主题：${topic}\n模板建议章节：${tpl.sections.map((s) => s.title).join('、')}\n素材清单：\n${names}\n${tpl.prompt.task}`));
+      return ok(await runAgent(agent, `主题：${topic}\n模板模块序：${ws.moduleDocs.map((m) => m.name).join('、')}\n素材清单：\n${names}\n先产出章节大纲（仅 ## 章节标题列表）。`));
     } catch (err) { return fail(err); }
   }
 );
 
 server.tool(
   'draft_chapter',
-  'agent 起草单章正文：步内 todo 规划 + 素材 read/grep + 引用 [n]，返回正文与引用清单',
+  'agent 起草单章：workspace system + skill 层 + 模块详细 prompt.append + 上游产物注入 + 素材 read/grep + 引用 [n]',
   {
     topic: z.string(), templateId: z.string(), folder: z.string().optional(),
     outline: z.string(), title: z.string(),
+    upstream: z.record(z.string()).optional().describe('上游模块 id -> 已生成正文（depends_on 注入）'),
   },
-  async ({ topic, templateId, folder, outline, title }) => {
+  async ({ topic, templateId, folder, outline, title, upstream }) => {
     try {
-      const tpl = await getTpl(templateId);
+      const ws = await loadWorkspace(templateId);
+      const mod = ws.moduleDocs.find((m) => m.name === title || m.id === title);
+      if (!mod) throw new Error(`模板中无此模块: ${title}`);
       const refs = [];
-      const guide = tpl.sections.find((s) => s.title === title)?.guide || '';
-      const agent = await makeAgent(
-        server,
-        tpl.prompt.system + `\n当前章节：${title}\n章节指导：${guide}\n只输出本章节正文（## ${title} 开头），引用素材事实用 [n]。`,
-        refs, folder || ''
-      );
+      const system = await resolveChapterSystem(ws, mod)
+        + `\n当前章节：${mod.name}\n只输出本章节正文（## ${mod.name} 开头），引用素材事实用 [n]。`;
+      const agent = await makeAgent(server, system, refs, folder || '');
       const list = folder ? await listMaterials(folder).catch(() => '[]') : '[]';
       const names = JSON.parse(list).map((m, i) => `[${i + 1}] ${m.name}`).join('\n') || '（无素材：通用知识推演，数据标注实施阶段确定）';
-      const content = await runAgent(agent, `主题：${topic}\n确认大纲：\n${outline}\n素材清单（编号）：\n${names}`);
+      const up = Object.entries(upstream || {}).filter(([, v]) => v);
+      const upBlock = up.length
+        ? '\n\n上游产物（直接依据撰写，不要重复整段转述）：\n' + up.map(([k, v]) => `### ${k}\n${v}`).join('\n\n')
+        : '';
+      const content = await runAgent(agent, `主题：${topic}\n确认大纲：\n${outline}\n素材清单（编号）：\n${names}${upBlock}`);
       return { content: [{ type: 'text', text: content }], structuredContent: { refs } };
     } catch (err) { return fail(err); }
   }

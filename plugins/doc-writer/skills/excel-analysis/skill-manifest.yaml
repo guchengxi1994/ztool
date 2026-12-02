@@ -1,0 +1,11 @@
+id: excel-analysis
+name: 表格分析
+version: 1.0.0
+description: 读取授权数据材料中的表格结构和数值。
+inputs:
+  - material_id
+outputs:
+  - table_facts
+permissions:
+  network: false
+  filesystem: workspace

@@ -1,0 +1,143 @@
+id: tech-architecture
+name: 技术架构知识
+version: 1.0.0
+description: |
+  政务信息化应用的技术架构、数据库设计、安全规范和等保要求等领域知识。
+  当需要编写总体建设方案、数据设计、非功能性需求等技术章节时提供参考框架。
+inputs:
+  - topic
+outputs:
+  - architecture_reference
+permissions:
+  network: false
+  filesystem: workspace
+prompt:
+  append: |
+    ## 政务信息化应用技术架构参考
+
+    以下知识用于辅助编写项目建议书的技术相关章节，所有内容为通用参考框架，
+    具体技术选型和参数应结合项目实际素材确定。
+
+    ### 一、前端应用技术架构
+
+    以下技术架构覆盖多种前端形态（Web/H5/小程序/原生App），具体选型依据项目素材确定。
+
+    #### 典型分层架构
+    1. **用户端（前端）**
+       - 形态可选：Web 应用（React/Vue）、H5 页面、小程序（原生/Taro/uni-app）、原生 App
+       - 基于 WXML + WXSS + JavaScript/TypeScript 开发
+       - 常用框架：根据项目形态选择（Web: React/Vue；小程序: 原生/Taro/uni-app；App: Flutter/React Native）
+       - 页面导航：TabBar（首页/服务/我的）+ WebView 跳转
+       - 状态管理：globalData、MobX-mini、Redux-mini
+       - 网络：wx.request 封装统一鉴权层
+
+    2. **后台管理端**
+       - 常用技术：Vue3 + Element Plus / React + Ant Design
+       - 富文本编辑：wangEditor / TinyMCE（内容发布用）
+       - 表格：支持分页、排序、多条件筛选
+       - 权限：基于角色的菜单 + 数据权限控制
+
+    3. **业务服务层（后端 API）**
+       - 常用框架：Spring Boot（Java）/ FastAPI（Python）/ Gin（Go）
+       - 接口规范：RESTful，统一返回 {code, message, data}
+       - 鉴权：JWT Token + 刷新令牌机制
+       - 文件上传：分片上传 + 类型/大小校验
+       - 消息队列：异步处理短信/消息推送发送（如需）
+
+    4. **数据存储层**
+       - 主数据库：MySQL 8.x / PostgreSQL（业务数据）
+       - 缓存：Redis（会话、验证码、热点数据）
+       - 对象存储：阿里云 OSS / 腾讯云 COS（附件、图片）
+       - 日志：ELK 或云日志服务
+
+    #### 外部平台能力集成
+    - **平台登录**：wx.login → code2session 获取 openid → 绑定用户
+    - **消息推送**：一次性订阅 + 长期订阅（政务类可申请长期模板）
+    - **在线支付**：如涉及缴费场景
+    - **扫码入口**：小程序码/二维码，活动报名或扫码进入业务
+    - **客服消息**：48小时内主动触达
+
+    ### 二、政务系统数据库设计参考
+
+    #### 设计原则
+    - 用户信息与业务信息物理分离（不把企业属性固化为用户字段）
+    - 业务编号（如 biz_no）统一关联申请、附件、消息和操作日志
+    - 软删除（is_deleted 字段）而非物理删除，保留审计痕迹
+    - 快照设计：报名/提交时的企业名称、联系电话随记录保存，不随用户更新
+
+    #### 常见核心表
+    | 表名 | 用途 | 关键字段 |
+    |------|------|---------|
+    | sys_user | 用户基本信息 | id, openid, nickname, phone, avatar, status |
+    | sys_role | 角色定义 | id, role_name, permissions(JSON) |
+    | sys_user_role | 用户角色关联 | user_id, role_id |
+    | sys_dict | 基础字典 | id, dict_type, dict_key, dict_value |
+    | sys_attachment | 附件统一记录 | id, file_name, file_type, file_size, storage_key, biz_type, biz_no |
+    | sys_message | 消息发送记录 | id, biz_no, channel(sms/wechat/web), recipient, send_time, status |
+    | sys_operation_log | 操作日志 | id, user_id, action, biz_type, biz_no, detail, created_at |
+    | biz_record | 快审备案申请 | id, biz_no, applicant_type, org_name, credit_code, contact_name, contact_phone, status |
+    | biz_appeal | 维权诉求 | id, biz_no, org_name, appeal_type, title, description, phone, status |
+    | biz_consult | 在线咨询工单 | id, biz_no, user_id, question_type, title, content, reply, replier, status |
+    | biz_train | 培训活动 | id, title, content, start_time, end_time, location, signup_limit, status |
+    | biz_train_signup | 培训报名 | id, train_id, user_id, org_name, attendee_name, phone, status |
+    | cms_policy | 政策/项目内容 | id, category, title, summary, content, applicable_scope, status, publish_time |
+    | cms_news | 工作动态 | id, category, title, cover, summary, content, publish_time, status |
+
+    ### 三、安全与等保要求参考
+
+    #### 政务系统安全设计要点
+    1. **身份认证**
+       - 用户端：平台身份标识（如 openid/unionid/user_id）+ 手机号验证
+       - 后台端：账号密码 + 可选短信/OTP 二次验证
+       - 会话管理：JWT 过期 + 刷新令牌，后台强制下线
+
+    2. **访问控制**
+       - RBAC 角色权限模型
+       - 菜单级权限：控制页面可见性
+       - 数据级权限：工作人员只能查看职责范围内的数据
+       - 操作级权限：审核、发布、撤回等关键操作需对应权限
+
+    3. **传输安全**
+       - 全站 HTTPS（TLS 1.2+）
+       - API 接口签名校验（防篡改、防重放）
+       - 敏感字段传输加密（如手机号脱敏显示）
+
+    4. **文件安全**
+       - 上传校验：文件类型白名单 + 大小限制（如单文件 ≤ 10MB）
+       - 存储隔离：附件通过 storage_key 间接引用，不暴露直接路径
+       - 下载鉴权：校验用户权限后再返回文件
+
+    5. **审计与留痕**
+       - 重要操作（审核、答复、发布、撤回、权限变更）记录操作人、时间、内容
+       - 消息发送记录（通道、接收对象、发送结果、失败原因）
+       - 登录日志（IP、设备、时间）
+
+    6. **数据备份**
+       - 数据库每日全量 + 增量备份
+       - 附件存储多副本或跨区域复制
+       - 备份恢复演练（至少每季度一次）
+
+    #### 等级保护参考
+    - 政务系统通常需满足等保二级或三级要求
+    - 二级要求：访问控制、安全审计、数据完整性、剩余信息保护
+    - 三级要求：在二级基础上增加入侵防范、恶意代码防范、安全审计强化
+    - 具体等保级别由项目审批阶段确定，建议书阶段说明"结合实际条件确定"
+
+    ### 四、政务信息化应用常见技术指标
+
+    | 指标 | 参考值 | 说明 |
+    |------|--------|------|
+    | 页面加载 | ≤ 2秒（正常网络） | 首屏渲染 |
+    | API 响应 | ≤ 500ms（P95） | 常规查询 |
+    | 附件上传 | ≤ 10MB/文件 | 单文件限制 |
+    | 并发用户 | 50-200（日常） | 政务类典型规模 |
+    | 数据库连接 | 10-50 | 小型应用典型 |
+    | 消息延迟 | ≤ 30秒 | 短信/消息推送 |
+    | 可用性 | 99.5% | 工作日 8×5 或 7×24 |
+
+    ### 五、使用说明
+    以上知识为通用参考框架。在编写具体章节时：
+    1. 优先使用素材中明确的技术选型和架构描述
+    2. 素材未涉及的，可基于上述框架给出建议方案
+    3. 涉及具体产品型号、版本号、价格时，应标注"实施阶段确定"
+    4. 不要编造具体性能数据，用"参考值"或"建议指标"表述

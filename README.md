@@ -235,8 +235,12 @@ Enter 复制 / 双击复制 / 保存 / Esc 取消）。
 `plugins/doc-writer/` 端口自 `third_party/document-agents-main/`，按"只留主干"原则迁移：
 
 **保留的主干设计**
-- Prompt 分层合并（system → template → task），模板端口自 `config/templates/project-proposal`
-  （含输出纪律 A-E 与标题层级规则），存为 `templates/project-proposal.json`
+- 模板**原样端口**（非拍平）：`templates/project-proposal/workspace-template.yaml`
+  + `modules/*.yaml`（14 个模块，各含 depends_on / prompt.base / prompt.append /
+  skills / context.materials）+ `skills/*/skill-manifest.yaml`（9 个）。
+  resolver 照原 `prompt_resolver.py` 语义：additive 层 system → skill(base) →
+  skills → module.append；内置 skill 无 body 时回退 description；
+  模块 `depends_on` 的上游产物在起草时注入上下文，UI 并发调度尊重依赖序
 - Harness 白名单素材工具：模型只能经 `list_materials` / `read_material` 接触素材，
   引用以 [n] 标注并汇总引用清单
 - 大纲确认 interrupt → 逐章生成（tool-calling 循环读素材）→ reviewer 一致性检查 → 导出
