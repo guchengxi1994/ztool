@@ -15,12 +15,25 @@ function fileName(file) {
   return file.split(/[\\/]/).at(-1);
 }
 
-function imageUrl(file) {
-  const parts = file.replaceAll('\\', '/').split('/');
-  if (parts[0] === '' && parts[1] === '' && parts[2]) {
-    return `ztool-file://${parts[2]}/${parts.slice(3).map(encodeURIComponent).join('/')}`;
+const thumbnailObserver = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    thumbnailObserver.unobserve(entry.target);
+    loadThumbnail(entry.target);
   }
-  return 'ztool-file://' + (parts[0] === '' ? '' : '/') + parts.map(encodeURIComponent).join('/');
+}, { root: gallery });
+
+async function loadThumbnail(tile) {
+  try {
+    const result = await window.ztoolPlugin.readImage(tile.dataset.file);
+    if (!result.ok || !tile.isConnected) return;
+    const url = URL.createObjectURL(new Blob([result.data], { type: result.mime }));
+    const image = tile.querySelector('img');
+    image.onload = image.onerror = () => URL.revokeObjectURL(url);
+    image.src = url;
+  } catch {
+    // 插件退出或目录访问撤销后停止加载。
+  }
 }
 
 function setBusy(value) {
@@ -48,6 +61,7 @@ function select(file) {
 function render() {
   const query = search.value.trim().toLowerCase();
   const visible = images.filter((file) => fileName(file).toLowerCase().includes(query));
+  thumbnailObserver.disconnect();
   grid.replaceChildren();
   empty.hidden = visible.length > 0;
   empty.textContent = folderError || (images.length ? '没有符合搜索条件的图片。' : '文件夹中没有可用的 JPG、PNG 或 BMP 图片。');
@@ -61,12 +75,11 @@ function render() {
     tile.setAttribute('aria-label', fileName(file));
     tile.setAttribute('aria-pressed', String(selected === file));
     const image = document.createElement('img');
-    image.src = imageUrl(file);
     image.alt = '';
-    image.loading = 'lazy';
     tile.append(image);
     tile.addEventListener('click', () => select(file));
     grid.append(tile);
+    thumbnailObserver.observe(tile);
   }
 }
 
@@ -83,8 +96,17 @@ async function load() {
   images = [];
   folderError = '';
   try {
-    const value = folder.value.trim();
-    const result = await window.ztoolPlugin.callTool('list_images', value ? { folder: value } : {});
+    let value = folder.value.trim();
+    let result = await window.ztoolPlugin.callTool('list_images', value ? { folder: value } : {});
+    // 文件夹未授权 => JIT 申请（powerbox 语义），用户选中后重试
+    if (!result.ok && /未授权/.test(result.text) && value) {
+      const grant = await window.ztoolPlugin.requestFolder('read');
+      if (grant.ok) {
+        value = grant.path;
+        folder.value = value;
+        result = await window.ztoolPlugin.callTool('list_images', { folder: value });
+      }
+    }
     if (!result.ok) throw new Error(result.text);
     const files = JSON.parse(result.text);
     if (!Array.isArray(files)) throw new Error('插件返回了无效的图片列表。');

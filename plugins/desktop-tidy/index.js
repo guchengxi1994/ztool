@@ -33,7 +33,9 @@ async function getDesktopDir() {
     try {
       await fs.access(c);
       return c;
-    } catch { /* 试下一个 */ }
+    } catch (err) {
+      if (err.code === 'EACCES') throw err; // 权限拒绝要穿透，不能吞成"找不到"
+    }
   }
   throw new Error('找不到桌面目录');
 }

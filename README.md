@@ -106,11 +106,16 @@ plugins/
    window.ztoolPlugin.close(); // 回到主输入界面
    ```
 
-3. JPG、PNG、BMP 本地缩略图可用 `ztool-file:///` 协议引用：
+3. JPG、PNG、BMP 本地预览通过授权桥接读取：
 
-   ```js
-   img.src = 'ztool-file:///' + path.split('\\').map(encodeURIComponent).join('/');
-   ```
+   ~~~js
+   const image = await window.ztoolPlugin.readImage(filePath);
+   if (image.ok) {
+     const url = URL.createObjectURL(new Blob([image.data], { type: image.mime }));
+     img.onload = img.onerror = () => URL.revokeObjectURL(url);
+     img.src = url;
+   }
+   ~~~
 
 插件显示在工作台输入框下方。带 UI 的插件可以点击卡片或输入插件名后回车打开。纯 MCP 插件的卡片展示插件和工具说明，工具仍可通过工作台指令调用。
 开发时可设置 `ZTOOL_OPEN_PLUGIN` 为插件目录名，再运行 `npm start` 直达插件界面。
@@ -153,10 +158,43 @@ plugins/
 Enter 复制 / 双击复制 / 保存 / Esc 取消）。
 实机验证脚本：`scripts/demo-region.mjs`（模拟拖拽 + Enter + 剪贴板尺寸校验）。
 
+## 插件权限与热插拔
+
+在「设置 → 插件权限」点击「打开插件目录」。将带有 `plugin.json` 的插件文件夹放入 `plugins/`，应用会自动发现。修改插件文件会重载对应插件，移出目录会卸载其 MCP 进程、工具、快捷键及窗口。托盘保留「重新加载插件」，可在安装依赖或修正加载错误后手动重试。
+
+### Phase 1：披露、首次使用授权和审计
+
+- 首次发现插件时展示 manifest 声明。点击允许后启动插件，首次调用敏感工具或平台能力时再授权。
+- `permissions` 声明插件可申请的能力。可用 `tool_permissions` 指定每个 MCP 工具所需的权限，未列出的工具使用插件的全部声明。`window_permissions` 可为指定原生窗口补充权限。
+- 可在设置逐项授权或撤销，也可停用插件并撤销全部权限。插件版本、权限声明或工具和窗口的权限映射变化后需要重新披露。授权保存于用户数据目录的 `permissions.json`，授权决定、拒绝的调用和加载事件可在活动日志查看。
+- 截图插件的全屏工具、框选窗口、剪贴板和保存入口分别检查权限。保存对话框只授权本次写入所选文件。
+
+### Phase 2：目录范围与文件访问
+
+- 路径型权限例如 `fs:read:~/Pictures`、`fs:write:~/.ztool/screenshots`。检查时展开主目录并解析真实路径，也校验新文件的父目录。桌面和图片语义权限包含 OneDrive 候选目录。
+- 声明并获得 `fs:pick:read` 或 `fs:pick:write` 后可调用 `ztoolPlugin.requestFolder(mode)`。只有用户实际选择的目录进入授权记录。撤销选择权限也会撤销由它授予的目录。
+- MCP 进程的常用 Node 文件操作由 `fs-guard.cjs` 检查，插件界面的本地图片走 `readImage(path)`。插件进程的依赖和自身目录具备只读访问。
+
+### Phase 3：系统级隔离
+
+当前文件检查面向本地可信插件。恶意插件可以通过子进程或原生代码绕过进程内检查。迁移 macOS 时，在现有 manifest、授权存储和 broker 下接 OS 沙箱 helper、TCC 与系统文件选择授权。
+
+## 平台支持声明（support_platforms）
+
+`plugin.json`：`"support_platforms": ["win32", "darwin"]`（Node `process.platform`
+取值；省略 = 全平台）。未实现当前平台的插件**可见但不可用**：
+
+- 工作台卡片半透明 + 「当前平台不可用」徽章，点击给出提示而非打开
+- 工具不进路由（LLM/离线匹配都看不到），`callTool` 直接拒绝
+- 不注册派生快捷键、不弹权限申请、原生窗口/平台桥接拒绝
+- 迁移 macOS 时：把对应平台加进声明并实现平台层即可，UI 与策略层不用动
+
+示例夹具：`scripts/fixtures/darwin-only-plugin/`（仅 darwin，测试用）。
+
 ## 已知限制 / TODO
 
 - 仅 Windows（壁纸、桌面路径均为 Win32 语义）
 - 未打包（`electron-builder` 未配置）
-- 无插件市场、无插件权限模型（MVP 阶段插件 = 本地可信代码）
+- 无插件市场，插件按本地可信代码运行
 - 离线匹配只支持简单意图，正经用请配置 LLM
 - 桌面整理会真实移动文件，首次使用建议先说「预演一下整理桌面」

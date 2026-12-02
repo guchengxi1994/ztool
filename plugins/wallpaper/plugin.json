@@ -5,5 +5,11 @@
   "version": "0.1.0",
   "runtime": "node",
   "entry": "index.js",
-  "ui": "ui/index.html"
+  "ui": "ui/index.html",
+  "support_platforms": ["win32"],
+  "permissions": ["system:wallpaper", "fs:read:pictures", "fs:pick:read"],
+  "tool_permissions": {
+    "list_images": ["fs:read:pictures"],
+    "set_wallpaper": ["system:wallpaper"]
+  }
 }

@@ -93,7 +93,6 @@
   let selection = null; // 自然像素坐标 {x,y,width,height}
   let dragStart = null;
 
-  const imgUrl = (p) => 'ztool-file:///' + encodeURI(p.split('\\').join('/'));
   const say = (t) => { $('status').textContent = t; };
 
   async function call(tool, args) {
@@ -107,19 +106,26 @@
     const res = await call(tool);
     if (!res.ok) return;
     if (/取消/.test(res.text)) { say(res.text); return; }
-    const m = res.text.match(/([A-Za-z]:[^\s（]+\.png)/);
-    if (!m) { say(res.text); return; }
-    currentPath = m[1];
+    const file = res.structured?.imagePath;
+    if (!file) { say(res.text); return; }
+    const preview = await window.ztoolPlugin.readImage(file);
+    if (!preview.ok) { say(preview.text); return; }
+    currentPath = file;
     selection = null;
     sel.style.display = 'none';
     $('empty').style.display = 'none';
     wrap.style.display = 'block';
-    shot.src = imgUrl(currentPath);
+    const url = URL.createObjectURL(new Blob([preview.data], { type: preview.mime }));
+    shot.onload = shot.onerror = () => URL.revokeObjectURL(url);
+    shot.src = url;
     $('pinFull').disabled = false;
     $('pinSel').disabled = true;
     say(`已截屏: ${currentPath}`);
   }
-  $('captureRegion').onclick = () => window.ztoolPlugin.openWindow('overlay.html', 'overlay');
+  $('captureRegion').onclick = async () => {
+    const res = await window.ztoolPlugin.openWindow('overlay.html', 'overlay');
+    if (!res.ok) say(res.text);
+  };
   $('capture').onclick = () => doCapture('capture_screen');
 
   // 拖拽选区（显示坐标 -> 自然像素坐标）

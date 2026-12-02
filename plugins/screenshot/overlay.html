@@ -114,7 +114,7 @@ async function init() {
   }
   const wl = await window.ztoolPlugin.listWindows();
   windows = wl.windows || [];
-  setInterval(async () => {
+  if (wl.ok) setInterval(async () => {
     if (phase !== 'select') return;
     const r = await window.ztoolPlugin.listWindows();
     if (r.ok) windows = r.windows || [];

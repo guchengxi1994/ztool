@@ -38,7 +38,8 @@ async function setWallpaper(imagePath) {
   let stat;
   try {
     stat = await fs.stat(abs);
-  } catch {
+  } catch (err) {
+    if (err.code === 'EACCES') throw err;
     throw new Error(`图片不存在: ${abs}`);
   }
   if (!stat.isFile()) throw new Error(`不是文件: ${abs}`);
@@ -89,7 +90,8 @@ server.tool(
       let entries;
       try {
         entries = await fs.readdir(dir, { withFileTypes: true });
-      } catch {
+      } catch (err) {
+        if (err.code === 'EACCES') throw err; // 权限拒绝穿透，供 UI 触发 JIT 申请
         throw new Error(`文件夹不存在: ${dir}`);
       }
       const files = [];

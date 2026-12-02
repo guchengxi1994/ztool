@@ -1,0 +1,8 @@
+{
+  "name": "darwin-demo",
+  "displayName": "macOS 演示",
+  "description": "仅 macOS 实现的示例插件：其他平台可见但不可用",
+  "version": "0.1.0",
+  "support_platforms": ["darwin"],
+  "entry": "index.js"
+}

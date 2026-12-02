@@ -6,11 +6,11 @@ import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { randomUUID } from 'node:crypto';
 
 const execFileAsync = promisify(execFile);
 
-// 截图/图钉全部走系统自带 PowerShell + WinForms，不依赖 Electron 主进程能力，
-// 因此本插件不需要 app 主体做任何改动，打包后同样可用。
+// MCP 全屏截图、裁剪和图钉使用 Windows 平台实现，经宿主逐工具检查权限。
 const SHOTS_DIR = path.join(os.homedir(), '.ztool', 'screenshots');
 
 const CAPTURE_SCRIPT = `
@@ -81,28 +81,39 @@ $form.Add_FormClosed({ $img.Dispose() })
 [System.Windows.Forms.Application]::Run($form)
 `;
 
-const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
+const stamp = () => new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID();
 
 async function captureScreen() {
   await fs.mkdir(SHOTS_DIR, { recursive: true });
   const out = path.join(SHOTS_DIR, `shot-${stamp()}.png`);
-  const { stdout } = await execFileAsync(
-    'powershell.exe',
-    ['-NoProfile', '-Command', CAPTURE_SCRIPT],
-    { env: { ...process.env, SHOT_PATH: out }, windowsHide: true, timeout: 30_000 }
-  );
-  const size = /size=(\d+x\d+)/.exec(stdout)?.[1] || '未知';
-  return `已截屏保存到 ${out}（${size}）。打开「桌面截图」插件可裁剪或 Pin 到桌面。`;
+  await fs.writeFile(out, '', { flag: 'wx' });
+  try {
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-Command', CAPTURE_SCRIPT],
+      { env: { ...process.env, SHOT_PATH: out }, windowsHide: true, timeout: 30_000 }
+    );
+    const size = /size=(\d+x\d+)/.exec(stdout)?.[1] || '未知';
+    await verifyImage(out);
+    return { text: `已截屏保存到 ${out}（${size}）。打开「桌面截图」插件可裁剪或 Pin 到桌面。`, imagePath: out };
+  } catch (err) {
+    await fs.unlink(out).catch(() => {});
+    throw err;
+  }
+}
+
+async function verifyImage(file) {
+  if (!(await fs.stat(file)).size) throw new Error('图像写入失败。');
 }
 
 async function cropImage({ imagePath, x, y, width, height }) {
   const src = path.resolve(imagePath);
   await fs.access(src);
+  await fs.mkdir(SHOTS_DIR, { recursive: true });
   const out = path.join(SHOTS_DIR, `crop-${stamp()}.png`);
-  await execFileAsync(
-    'powershell.exe',
-    ['-NoProfile', '-Command', CROP_SCRIPT],
-    {
+  await fs.writeFile(out, '', { flag: 'wx' });
+  try {
+    await execFileAsync('powershell.exe', ['-NoProfile', '-Command', CROP_SCRIPT], {
       env: {
         ...process.env,
         CROP_SRC: src,
@@ -114,15 +125,18 @@ async function cropImage({ imagePath, x, y, width, height }) {
       },
       windowsHide: true,
       timeout: 30_000,
-    }
-  );
-  return out;
+    });
+    await verifyImage(out);
+    return out;
+  } catch (err) {
+    await fs.unlink(out).catch(() => {});
+    throw err;
+  }
 }
 
-/** 已 spawn 的图钉进程 pid（用户手动关掉的会成为僵尸记录，kill 时忽略失败） */
-const pinPids = [];
+const pins = new Set();
 
-function pinImage({ imagePath, x, y }) {
+async function pinImage({ imagePath, x, y }) {
   const abs = path.resolve(imagePath);
   const child = spawn(
     'powershell.exe',
@@ -141,23 +155,24 @@ function pinImage({ imagePath, x, y }) {
       windowsHide: true,
     }
   );
-  child.unref();
-  pinPids.push(child.pid);
+  await new Promise((resolve, reject) => {
+    child.once('spawn', resolve);
+    child.once('error', reject);
+  });
+  pins.add(child);
+  child.once('exit', () => pins.delete(child));
   return `已 Pin 到桌面（双击或 Esc 关闭，左键拖动移动）: ${abs}`;
 }
 
 function closeAllPins() {
   let closed = 0;
-  for (const pid of pinPids.splice(0)) {
-    try {
-      process.kill(pid);
-      closed++;
-    } catch {
-      // 已被用户手动关闭
-    }
-  }
+  for (const pin of pins) if (pin.kill()) closed++;
+  pins.clear();
   return `已关闭 ${closed} 个图钉窗口`;
 }
+
+process.stdin.once('end', closeAllPins);
+process.once('exit', closeAllPins);
 
 const server = new McpServer({ name: 'screenshot', version: '0.1.0' });
 const ok = (text) => ({ content: [{ type: 'text', text }] });
@@ -169,7 +184,8 @@ server.tool(
   {},
   async () => {
     try {
-      return ok(await captureScreen());
+      const result = await captureScreen();
+      return { ...ok(result.text), structuredContent: { imagePath: result.imagePath } };
     } catch (err) {
       return fail(err);
     }
@@ -217,7 +233,7 @@ server.tool(
   async (args) => {
     try {
       await fs.access(path.resolve(args.imagePath));
-      return ok(pinImage(args));
+      return ok(await pinImage(args));
     } catch (err) {
       return fail(err);
     }

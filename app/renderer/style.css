@@ -91,6 +91,18 @@ h2 { font-size: 15px; font-weight: 700; }
 .section-heading > span { color: var(--muted); font-size: 12px; }
 .plugin-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .plugin-card { display: flex; align-items: center; min-width: 0; gap: 10px; padding: 12px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.plugin-card.unsupported { opacity: 0.55; }
+.plugin-card.unsupported:hover { opacity: 0.8; }
+.plugin-unsupported-badge {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 10px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.07);
+  color: rgba(0, 0, 0, 0.5);
+  width: fit-content;
+}
 .plugin-card:hover { border-color: #a6bfe3; background: #f9fbff; }
 .plugin-icon { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--blue-soft); color: var(--accent); }
 .plugin-card[data-plugin="desktop-tidy"] .plugin-icon { background: #e8f6ef; color: var(--green); }
@@ -143,6 +155,28 @@ select:focus, .field input:focus { outline: 2px solid #79a5eb; outline-offset: 1
 .storage-path .icon { width: 15px; height: 15px; }
 
 .settings-form { display: grid; gap: 11px; }
+
+.permission-card {
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  display: grid;
+  gap: 6px;
+}
+.permission-head { display: flex; align-items: center; gap: 10px; }
+.permission-head strong { flex: 1; }
+.permission-actions { display: flex; gap: 6px; }
+.permission-badge {
+  font-size: 11px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+  color: rgba(0, 0, 0, 0.55);
+}
+.permission-badge.allow { background: rgba(52, 199, 89, 0.15); color: #1d7a34; }
+.permission-badge.deny { background: rgba(255, 59, 48, 0.12); color: #b3261e; }
+.permission-row { font-size: 12px; color: rgba(0, 0, 0, 0.65); }
 .field { display: grid; gap: 4px; color: #34475d; font-size: 13px; font-weight: 600; }
 .field input, .field select { width: 100%; font-weight: 400; color: var(--ink); }
 .field small { color: var(--muted); font-weight: 400; }

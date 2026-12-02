@@ -21,4 +21,7 @@ contextBridge.exposeInMainWorld('ztoolPlugin', {
   saveImage: (dataURL) => ipcRenderer.invoke('ztool-plugin:save-image', dataURL),
   /** 关闭当前插件原生窗口 */
   closeWindow: () => ipcRenderer.send('ztool-plugin:close-window'),
+  /** JIT 文件夹授权：弹系统选目录框，用户选中即授权，返回 { ok, path } */
+  requestFolder: (mode) => ipcRenderer.invoke('ztool-plugin:request-folder', { mode }),
+  readImage: (path) => ipcRenderer.invoke('ztool-plugin:read-image', path),
 });

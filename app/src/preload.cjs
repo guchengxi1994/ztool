@@ -9,8 +9,11 @@ contextBridge.exposeInMainWorld('ztool', {
   saveSettings: (values) => ipcRenderer.invoke('ztool:save-settings', values),
   testSettings: (values) => ipcRenderer.invoke('ztool:test-settings', values),
   activity: (options) => ipcRenderer.invoke('ztool:activity', options),
+  permissions: () => ipcRenderer.invoke('ztool:permissions'),
+  openPluginsFolder: () => ipcRenderer.invoke('ztool:open-plugins-folder'),
+  decidePermission: (payload) => ipcRenderer.invoke('ztool:permission-decide', payload),
   onShown: (cb) => ipcRenderer.on('ztool:shown', () => cb()),
   onStatusChanged: (cb) => ipcRenderer.on('ztool:status-changed', () => cb()),
-  onExitPluginUI: (cb) => ipcRenderer.on('ztool:exit-plugin-ui', () => cb()),
+  onExitPluginUI: (cb) => ipcRenderer.on('ztool:exit-plugin-ui', (_event, generation) => cb(generation)),
   onOpenPluginUI: (cb) => ipcRenderer.on('ztool:open-plugin-ui', (_e, name) => cb(name)),
 });

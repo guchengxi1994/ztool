@@ -6,6 +6,24 @@
   "runtime": "node",
   "entry": "index.js",
   "ui": "ui/index.html",
+  "support_platforms": ["win32"],
+  "permissions": [
+    "screen:capture",
+    "windows:enumerate",
+    "clipboard:write",
+    "fs:write",
+    "window:open",
+    "fs:read:~/.ztool/screenshots",
+    "fs:write:~/.ztool/screenshots"
+  ],
+  "tool_permissions": {
+    "capture_screen": ["screen:capture", "fs:read:~/.ztool/screenshots", "fs:write:~/.ztool/screenshots"],
+    "capture_region": ["screen:capture", "window:open"],
+    "crop_image": ["fs:read:~/.ztool/screenshots", "fs:write:~/.ztool/screenshots"],
+    "pin_image": ["window:open", "fs:read:~/.ztool/screenshots"],
+    "close_all_pins": []
+  },
+  "window_permissions": { "overlay.html": ["screen:capture"] },
   "shortcuts": [
     {
       "accelerator": "Alt+A",

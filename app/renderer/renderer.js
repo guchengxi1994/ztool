@@ -1,5 +1,6 @@
 import { initActivity } from './views/activity.js';
 import { initSettings } from './views/settings.js';
+import { initPermissions } from './views/permissions.js';
 
 const byId = (id) => document.getElementById(id);
 const input = byId('input');
@@ -12,8 +13,10 @@ let activeView = 'command';
 let meta;
 let busy = false;
 let composing = false;
+let openedPlugin;
 const activity = initActivity();
 const settings = initSettings(refreshStatus);
+const permissions = initPermissions();
 
 function icon(name) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -34,7 +37,10 @@ function node(tag, className, text) {
 }
 
 function setView(view) {
-  if (activeView === 'plugin' && view !== 'plugin') pluginContent.replaceChildren();
+  if (activeView === 'plugin' && view !== 'plugin') {
+    pluginContent.replaceChildren();
+    openedPlugin = null;
+  }
   activeView = view;
   for (const name of views) {
     byId(`${name}-view`).hidden = name !== view;
@@ -48,13 +54,20 @@ function setView(view) {
   if (view === 'command') input.focus({ preventScroll: true });
   if (view === 'plugin') byId('plugin-back').focus();
   if (view === 'activity') activity.load();
-  if (view === 'settings') settings.load();
+  if (view === 'settings') {
+    settings.load();
+    permissions.refresh();
+  }
 }
 
 async function refreshStatus() {
   const model = byId('model-status');
   try {
     meta = await window.ztool.status();
+    if (openedPlugin && !meta.plugins.some((p) => p.generation === openedPlugin && p.state === 'ready')) {
+      setView('command');
+      showResult('error', '插件已更新、移除或停止，请从工作台重新打开。');
+    }
     model.textContent = meta.llm ? meta.model : '离线关键词匹配';
     model.title = model.textContent;
     model.classList.toggle('connected', meta.llm);
@@ -84,6 +97,10 @@ function renderPlugins() {
     const ident = node('span', 'plugin-card-text');
     const kind = plugin.uiUrl ? '独立界面' : 'MCP';
     ident.append(node('span', 'plugin-card-name', plugin.displayName), node('span', 'plugin-card-info', `${kind} · ${plugin.tools.length} 个工具`));
+    if (plugin.state !== 'ready') {
+      card.classList.add('unsupported');
+      ident.append(node('span', 'plugin-unsupported-badge', { unsupported: '当前平台不可用', disabled: '未启用', error: '加载失败', pending: '等待启用' }[plugin.state]));
+    }
     card.append(mark, ident, icon('right'));
     card.addEventListener('click', () => openPlugin(plugin));
     pluginList.append(card);
@@ -91,11 +108,17 @@ function renderPlugins() {
 }
 
 function openPlugin(plugin) {
+  if (plugin.state !== 'ready') {
+    showResult('error', plugin.error || (plugin.supported ? '可在设置 → 插件权限启用此插件。' : '此插件不支持当前平台。'));
+    return;
+  }
+  openedPlugin = plugin.generation;
   byId('plugin-title').textContent = plugin.displayName;
   pluginContent.replaceChildren();
   if (plugin.uiUrl) {
     const webview = document.createElement('webview');
     webview.setAttribute('aria-label', plugin.displayName);
+    webview.setAttribute('partition', 'ztool-plugin-' + plugin.name);
     webview.src = plugin.uiUrl;
     webview.addEventListener('did-fail-load', (event) => {
       if (event.isMainFrame && event.errorCode !== -3 && webview.isConnected) {
@@ -197,10 +220,13 @@ window.ztool.onShown(() => {
   if (activeView === 'activity') activity.load();
   refreshStatus();
 });
-window.ztool.onExitPluginUI(() => setView('command'));
+window.ztool.onExitPluginUI((generation) => {
+  if (openedPlugin === generation) setView('command');
+});
 window.ztool.onStatusChanged(async () => {
   await refreshStatus();
   if (activeView === 'activity') activity.load();
+  if (activeView === 'settings') permissions.refresh();
 });
 window.ztool.onOpenPluginUI(async (name) => {
   if (!meta) await refreshStatus();
