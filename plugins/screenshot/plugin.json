@@ -1,0 +1,16 @@
+{
+  "name": "screenshot",
+  "displayName": "桌面截图",
+  "description": "截取屏幕（支持多显示器），可裁剪选区，并 Pin 成桌面置顶图钉",
+  "version": "0.1.0",
+  "runtime": "node",
+  "entry": "index.js",
+  "ui": "ui/index.html",
+  "shortcuts": [
+    {
+      "accelerator": "Alt+A",
+      "fallbacks": ["Ctrl+Alt+A"],
+      "action": { "window": "overlay.html", "mode": "overlay" }
+    }
+  ]
+}

@@ -116,6 +116,43 @@ plugins/
 开发时可设置 `ZTOOL_OPEN_PLUGIN` 为插件目录名，再运行 `npm start` 直达插件界面。
 设计稿见 `design/` 目录。
 
+## 插件平台能力（派生快捷键 / 原生窗口）
+
+**派生快捷键**：`plugin.json` 声明，主进程注册全局热键：
+
+```json
+"shortcuts": [
+  {
+    "accelerator": "Alt+A",
+    "fallbacks": ["Ctrl+Alt+A"],
+    "action": { "window": "overlay.html", "mode": "overlay" }
+  }
+]
+```
+
+`action` 三种：`{window, mode}` 打开插件原生窗口；`{tool, args}` 直接执行插件工具；
+`{ui: true}` 唤出 launcher 并打开插件 UI。主键被占用时按 `fallbacks` 顺序回退。
+
+**原生窗口**：`ztoolPlugin.openWindow(url, mode)`，`overlay` = 全屏透明置顶遮罩，
+`pin` = 小置顶窗。窗口加载插件自己的 HTML，来源校验同内嵌 UI。
+工具结果也可用 MCP 标准字段 `structuredContent: { ztool: { openWindow: {...} } }`
+下发开窗口指令（自然语言路由路径由此拉起遮罩）。
+
+**平台桥接 API**（内嵌 UI 与原生窗口通用）：
+
+| API | 作用 |
+|---|---|
+| `captureScreen()` | Electron desktopCapturer 截屏，按显示器分块返回 `{bounds, dataURL}` |
+| `listWindows()` | 可见顶层窗口矩形（供"单击选窗口"） |
+| `clipboardImage(dataURL)` | 写图片到系统剪贴板（Electron 45+ 为 W3C 异步 API） |
+| `saveImage(dataURL)` | 弹保存对话框写 PNG |
+| `closeWindow()` | 关闭当前原生窗口 |
+
+参考实现：`plugins/screenshot/overlay.html` —— 微信级截屏编辑器
+（框选/选窗口/尺寸标签 + 矩形/椭圆/箭头/画笔/马赛克/文字 + 调色 + 撤销 +
+Enter 复制 / 双击复制 / 保存 / Esc 取消）。
+实机验证脚本：`scripts/demo-region.mjs`（模拟拖拽 + Enter + 剪贴板尺寸校验）。
+
 ## 已知限制 / TODO
 
 - 仅 Windows（壁纸、桌面路径均为 Win32 语义）

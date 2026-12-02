@@ -123,11 +123,11 @@ export function matchTool(text, tools) {
   for (const t of tools) {
     let score = 0;
     const corpus = `${t.fullName} ${t.description}`.toLowerCase();
-    // 中文 2-gram 匹配
+    // 中文 2-gram 匹配（只切汉字：路径里的 ASCII 碎片如 "pi" 会误命中 "Pin"）
     const clean = text.toLowerCase();
     for (let i = 0; i < clean.length - 1; i++) {
       const gram = clean.slice(i, i + 2);
-      if (/^[\s\p{P}]+$/u.test(gram)) continue;
+      if (!/^[一-鿿]{2}$/.test(gram)) continue;
       if (corpus.includes(gram)) score += 1;
     }
     // 工具名 token 匹配（wallpaper / tidy / desktop ...）

@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: transparent; }
+  #view { display: block; cursor: crosshair; }
+  #toolbar {
+    position: absolute;
+    display: none;
+    align-items: center;
+    gap: 2px;
+    padding: 5px 6px;
+    background: #2b2f3a;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 9px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    user-select: none;
+  }
+  #toolbar button {
+    width: 30px; height: 30px;
+    background: transparent; border: none; border-radius: 6px;
+    color: #e8eaf0; font-size: 15px; line-height: 1;
+    cursor: pointer;
+  }
+  #toolbar button:hover { background: rgba(255, 255, 255, 0.12); }
+  #toolbar button.active { background: #4f8cff; color: #fff; }
+  #toolbar .sep { width: 1px; height: 20px; background: rgba(255, 255, 255, 0.15); margin: 0 4px; }
+  #toolbar .swatch { width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
+  #toolbar .swatch.active { border-color: #fff; }
+  #textinput {
+    position: absolute; display: none;
+    min-width: 120px;
+    background: rgba(0, 0, 0, 0.55);
+    border: 1px dashed #4f8cff;
+    color: #fff; font-size: 16px;
+    padding: 2px 6px; outline: none;
+  }
+  #err {
+    position: absolute; inset: 0;
+    display: none; align-items: center; justify-content: center;
+    color: #fff; font: 14px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    background: rgba(0, 0, 0, 0.6);
+  }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="toolbar">
+  <button data-tool="rect" title="矩形">▭</button>
+  <button data-tool="ellipse" title="椭圆">◯</button>
+  <button data-tool="arrow" title="箭头">↗</button>
+  <button data-tool="pen" title="画笔">✎</button>
+  <button data-tool="mosaic" title="马赛克">▦</button>
+  <button data-tool="text" title="文字">T</button>
+  <span class="sep"></span>
+  <button class="swatch" data-color="#ff3b30" style="background:#ff3b30"></button>
+  <button class="swatch" data-color="#ffcc00" style="background:#ffcc00"></button>
+  <button class="swatch" data-color="#34c759" style="background:#34c759"></button>
+  <button class="swatch" data-color="#4f8cff" style="background:#4f8cff"></button>
+  <button class="swatch" data-color="#ffffff" style="background:#ffffff"></button>
+  <span class="sep"></span>
+  <button id="undo" title="撤销 (Ctrl+Z)">↶</button>
+  <span class="sep"></span>
+  <button id="cancel" title="取消 (Esc)">✕</button>
+  <button id="copy" title="复制 (Enter)">⧉</button>
+  <button id="save" title="保存">💾</button>
+</div>
+<input id="textinput" />
+<div id="err"></div>
+
+<script>
+const view = document.getElementById('view');
+const ctx = view.getContext('2d');
+const toolbar = document.getElementById('toolbar');
+const textInput = document.getElementById('textinput');
+const base = document.createElement('canvas');
+const ann = document.createElement('canvas');
+const tmp = document.createElement('canvas');
+
+let vw = 0, vh = 0, vx = 0, vy = 0;
+let phase = 'select';           // select | edit
+let sel = null, hover = null, drag = null;
+let tool = null, color = '#ff3b30';
+let ops = [], current = null;
+let windows = [];
+
+const norm = (a, b) => ({
+  x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
+  w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y),
+});
+const inSel = (p) => sel && p.x >= sel.x && p.x <= sel.x + sel.w && p.y >= sel.y && p.y <= sel.y + sel.h;
+
+async function init() {
+  const cap = await window.ztoolPlugin.captureScreen();
+  if (!cap.ok || !cap.parts?.length) {
+    const e = document.getElementById('err');
+    e.style.display = 'flex';
+    e.textContent = '截屏失败: ' + (cap.text || '无屏幕源');
+    return;
+  }
+  const bs = cap.parts.map((p) => p.bounds);
+  vx = Math.min(...bs.map((b) => b.x)); vy = Math.min(...bs.map((b) => b.y));
+  vw = Math.max(...bs.map((b) => b.x + b.width)) - vx;
+  vh = Math.max(...bs.map((b) => b.y + b.height)) - vy;
+  for (const c of [view, base, ann]) { c.width = vw; c.height = vh; }
+  view.style.width = vw + 'px'; view.style.height = vh + 'px';
+  const bctx = base.getContext('2d');
+  for (const part of cap.parts) {
+    const img = new Image();
+    await new Promise((r) => { img.onload = r; img.src = part.dataURL; });
+    bctx.drawImage(img, part.bounds.x - vx, part.bounds.y - vy, part.bounds.width, part.bounds.height);
+  }
+  const wl = await window.ztoolPlugin.listWindows();
+  windows = wl.windows || [];
+  setInterval(async () => {
+    if (phase !== 'select') return;
+    const r = await window.ztoolPlugin.listWindows();
+    if (r.ok) windows = r.windows || [];
+  }, 900);
+  render();
+}
+
+function findWindow(p) {
+  const sx = p.x + vx, sy = p.y + vy;
+  return windows.find((w) => sx >= w.x && sx < w.x + w.w && sy >= w.y && sy < w.y + w.h) || null;
+}
+
+function render() {
+  ctx.clearRect(0, 0, vw, vh);
+  ctx.drawImage(base, 0, 0);
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(0, 0, vw, vh);
+  const r = phase === 'select' ? (drag ? norm(drag, drag.cur || drag) : null) : sel;
+  if (r && r.w > 0 && r.h > 0) {
+    ctx.drawImage(base, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
+    if (phase === 'edit') ctx.drawImage(ann, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = '#4f8cff'; ctx.lineWidth = 1.5;
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    ctx.font = '12px "Segoe UI", sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(`${Math.round(r.w)} x ${Math.round(r.h)}`, r.x + 4, Math.max(14, r.y - 6));
+  }
+  if (phase === 'select' && !drag && hover) {
+    ctx.strokeStyle = '#ffcc00'; ctx.lineWidth = 2;
+    ctx.strokeRect(hover.x - vx, hover.y - vy, hover.w, hover.h);
+  }
+  if (phase === 'select' && !drag) {
+    ctx.font = '13px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillText('拖拽框选区域 · 单击截取窗口 · Esc 取消', 12, 22);
+  }
+}
+
+function redrawAnn() {
+  const a = ann.getContext('2d');
+  a.clearRect(0, 0, vw, vh);
+  for (const op of ops) drawOp(a, op);
+  if (current) drawOp(a, current);
+}
+
+function drawOp(a, op) {
+  a.strokeStyle = op.color; a.fillStyle = op.color;
+  a.lineWidth = 3; a.lineJoin = 'round'; a.lineCap = 'round';
+  if (op.tool === 'rect') {
+    a.strokeRect(op.x, op.y, op.w, op.h);
+  } else if (op.tool === 'ellipse') {
+    a.beginPath();
+    a.ellipse(op.x + op.w / 2, op.y + op.h / 2, Math.abs(op.w / 2), Math.abs(op.h / 2), 0, 0, Math.PI * 2);
+    a.stroke();
+  } else if (op.tool === 'arrow') {
+    const { x1, y1, x2, y2 } = op;
+    a.beginPath(); a.moveTo(x1, y1); a.lineTo(x2, y2); a.stroke();
+    const ang = Math.atan2(y2 - y1, x2 - x1), hl = 12;
+    a.beginPath();
+    a.moveTo(x2, y2);
+    a.lineTo(x2 - hl * Math.cos(ang - 0.45), y2 - hl * Math.sin(ang - 0.45));
+    a.moveTo(x2, y2);
+    a.lineTo(x2 - hl * Math.cos(ang + 0.45), y2 - hl * Math.sin(ang + 0.45));
+    a.stroke();
+  } else if (op.tool === 'pen') {
+    a.beginPath();
+    op.points.forEach((p, i) => (i ? a.lineTo(p.x, p.y) : a.moveTo(p.x, p.y)));
+    a.stroke();
+  } else if (op.tool === 'mosaic') {
+    const bs = 24, px = 6;
+    tmp.width = bs / px; tmp.height = bs / px;
+    const t = tmp.getContext('2d');
+    for (const p of op.points) {
+      const sx = p.x - bs / 2, sy = p.y - bs / 2;
+      t.clearRect(0, 0, tmp.width, tmp.height);
+      t.drawImage(base, sx, sy, bs, bs, 0, 0, tmp.width, tmp.height);
+      a.imageSmoothingEnabled = false;
+      a.drawImage(tmp, 0, 0, tmp.width, tmp.height, sx, sy, bs, bs);
+      a.imageSmoothingEnabled = true;
+    }
+  } else if (op.tool === 'text') {
+    a.font = '16px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+    a.fillText(op.text, op.x, op.y);
+  }
+}
+
+function placeToolbar() {
+  toolbar.style.display = 'flex';
+  const tw = toolbar.offsetWidth, th = toolbar.offsetHeight;
+  let top = sel.y + sel.h + 8;
+  if (top + th > vh - 4) top = Math.max(4, sel.y - th - 8);
+  toolbar.style.left = Math.min(Math.max(4, sel.x), vw - tw - 4) + 'px';
+  toolbar.style.top = top + 'px';
+}
+
+function enterEdit() {
+  phase = 'edit';
+  ops = []; current = null;
+  redrawAnn();
+  placeToolbar();
+  render();
+}
+
+function composite() {
+  const c = document.createElement('canvas');
+  c.width = Math.round(sel.w); c.height = Math.round(sel.h);
+  const g = c.getContext('2d');
+  g.drawImage(base, sel.x, sel.y, sel.w, sel.h, 0, 0, sel.w, sel.h);
+  g.drawImage(ann, sel.x, sel.y, sel.w, sel.h, 0, 0, sel.w, sel.h);
+  return c.toDataURL('image/png');
+}
+
+async function copy() {
+  if (!sel) return;
+  await window.ztoolPlugin.clipboardImage(composite());
+  window.ztoolPlugin.closeWindow();
+}
+async function save() {
+  if (!sel) return;
+  const res = await window.ztoolPlugin.saveImage(composite());
+  if (res.ok) window.ztoolPlugin.closeWindow();
+}
+const cancel = () => window.ztoolPlugin.closeWindow();
+
+view.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  const p = { x: e.clientX, y: e.clientY };
+  if (phase === 'select') {
+    drag = { ...p, cur: p };
+  } else if (inSel(p)) {
+    if (tool === 'text') {
+      textInput.style.display = 'block';
+      textInput.style.left = p.x + 'px';
+      textInput.style.top = p.y + 'px';
+      textInput.style.color = color;
+      textInput.value = '';
+      textInput.dataset.x = p.x; textInput.dataset.y = p.y;
+      textInput.focus();
+      return;
+    }
+    if (!tool) return;
+    current = tool === 'pen' || tool === 'mosaic'
+      ? { tool, color, points: [p] }
+      : tool === 'arrow'
+        ? { tool, color, x1: p.x, y1: p.y, x2: p.x, y2: p.y }
+        : { tool, color, x: p.x, y: p.y, w: 0, h: 0, sx: p.x, sy: p.y };
+  }
+});
+
+window.addEventListener('mousemove', (e) => {
+  const p = { x: e.clientX, y: e.clientY };
+  if (phase === 'select') {
+    if (drag) { drag.cur = p; }
+    else {
+      const w = findWindow(p);
+      hover = w ? { x: w.x, y: w.y, w: w.w, h: w.h } : null;
+    }
+    render();
+  } else if (current) {
+    if (current.points) current.points.push(p);
+    else if (current.tool === 'arrow') { current.x2 = p.x; current.y2 = p.y; }
+    else {
+      current.x = Math.min(current.sx, p.x); current.y = Math.min(current.sy, p.y);
+      current.w = Math.abs(p.x - current.sx); current.h = Math.abs(p.y - current.sy);
+    }
+    redrawAnn(); render();
+  }
+});
+
+window.addEventListener('mouseup', (e) => {
+  if (e.button !== 0) return;
+  const p = { x: e.clientX, y: e.clientY };
+  if (phase === 'select' && drag) {
+    const r = norm(drag, p);
+    drag = null;
+    if (r.w > 6 && r.h > 6) { sel = r; enterEdit(); }
+    else if (hover) { sel = { x: hover.x - vx, y: hover.y - vy, w: hover.w, h: hover.h }; enterEdit(); }
+    else render();
+  } else if (current) {
+    const meaningful = current.points ? current.points.length > 1
+      : current.tool === 'arrow' ? Math.hypot(current.x2 - current.x1, current.y2 - current.y1) > 4
+        : current.w > 3 && current.h > 3;
+    if (meaningful) ops.push(current);
+    current = null;
+    redrawAnn(); render();
+  }
+});
+
+view.addEventListener('dblclick', () => { if (phase === 'edit') copy(); });
+window.addEventListener('contextmenu', (e) => { e.preventDefault(); cancel(); });
+
+textInput.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter' && textInput.value.trim()) {
+    ops.push({ tool: 'text', color, text: textInput.value.trim(), x: +textInput.dataset.x, y: +textInput.dataset.y + 16 });
+    textInput.style.display = 'none';
+    redrawAnn(); render();
+  } else if (e.key === 'Escape') {
+    textInput.style.display = 'none';
+  }
+});
+
+toolbar.addEventListener('mousedown', (e) => e.stopPropagation());
+toolbar.querySelectorAll('[data-tool]').forEach((b) => {
+  b.onclick = () => {
+    tool = tool === b.dataset.tool ? null : b.dataset.tool;
+    toolbar.querySelectorAll('[data-tool]').forEach((x) => x.classList.toggle('active', x.dataset.tool === tool));
+  };
+});
+toolbar.querySelectorAll('[data-color]').forEach((b) => {
+  b.onclick = () => {
+    color = b.dataset.color;
+    toolbar.querySelectorAll('[data-color]').forEach((x) => x.classList.toggle('active', x === b));
+  };
+});
+toolbar.querySelector('[data-color="#ff3b30"]').classList.add('active');
+document.getElementById('undo').onclick = () => { ops.pop(); redrawAnn(); render(); };
+document.getElementById('cancel').onclick = cancel;
+document.getElementById('copy').onclick = copy;
+document.getElementById('save').onclick = save;
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') cancel();
+  else if (e.key === 'Enter' && phase === 'edit') copy();
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { ops.pop(); redrawAnn(); render(); }
+});
+
+init();
+</script>
+</body>
+</html>

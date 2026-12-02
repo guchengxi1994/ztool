@@ -15,10 +15,12 @@ import { pathToFileURL } from 'node:url';
  * 本模块不依赖 Electron，可单独在 node 里测试。
  */
 export class PluginHost {
-  constructor({ pluginsDir, log = console, onEvent = () => {} }) {
+  constructor({ pluginsDir, log = console, onEvent = () => {}, onDirective = () => {} }) {
     this.pluginsDir = pluginsDir;
     this.log = log;
     this.onEvent = onEvent;
+    /** 工具结果 structuredContent.ztool 里的平台指令（如 openWindow），由 main 实现 */
+    this.onDirective = onDirective;
     /** fullName -> { client, pluginName, displayName, toolName, description, inputSchema } */
     this.tools = new Map();
     /** pluginName -> { client, manifest, dir } */
@@ -39,6 +41,7 @@ export class PluginHost {
       displayName: manifest.displayName || manifest.name,
       description: manifest.description || '',
       uiUrl,
+      shortcuts: Array.isArray(manifest.shortcuts) ? manifest.shortcuts : [],
       tools: [...this.tools.values()]
         .filter((tool) => tool.pluginName === manifest.name)
         .map(({ toolName, description }) => ({ name: toolName, description })),
@@ -163,7 +166,14 @@ export class PluginHost {
         .filter((c) => c.type === 'text')
         .map((c) => c.text)
         .join('\n');
-      result = { ok: !res.isError, text: text || '(无输出)' };
+      result = { ok: !res.isError, text: text || '(无输出)', structured: res.structuredContent ?? null };
+      // MCP 标准字段 structuredContent 承载平台指令，宿主转发给 main 执行
+      if (result.ok && result.structured?.ztool) {
+        this.onDirective(result.structured.ztool, {
+          pluginName: t.pluginName,
+          dirName: [...this.dirToName.entries()].find(([, n]) => n === t.pluginName)?.[0],
+        });
+      }
     } catch (err) {
       result = { ok: false, text: `调用失败: ${err.message}` };
     }

@@ -17,7 +17,7 @@ const check = (name, cond, detail = '') => {
 console.log('== 1. 初始化插件宿主 ==');
 await host.init();
 const tools = host.getTools();
-check('加载了 2 个插件', host.plugins.size === 2, `实际 ${host.plugins.size}`);
+check('加载了至少 2 个插件', host.plugins.size >= 2, `实际 ${host.plugins.size}`);
 check(
   '包含 set_wallpaper 和 tidy_desktop',
   tools.some((t) => t.fullName.endsWith('set_wallpaper')) &&
@@ -36,6 +36,27 @@ if (listTool) {
   } catch { /* 目录不存在等情况 */ }
   check('list_images 返回可解析结果', listRes.ok && (Array.isArray(parsed) || /失败/.test(listRes.text)),
     Array.isArray(parsed) ? `${parsed.length} 张图片` : listRes.text);
+}
+
+console.log('\n== 1c. screenshot：截屏 + 裁剪（只写临时产物，测完清理；不 Pin）==');
+const capTool = tools.find((t) => t.fullName.endsWith('capture_screen'));
+check('screenshot 暴露了 capture_screen', Boolean(capTool));
+if (capTool) {
+  const capRes = await host.callTool(capTool.fullName, {});
+  const shotPath = /([A-Za-z]:[^\s（]+\.png)/.exec(capRes.text)?.[1];
+  check('截屏成功', capRes.ok && Boolean(shotPath), shotPath || capRes.text);
+  if (shotPath) {
+    const cropTool = tools.find((t) => t.fullName.endsWith('crop_image'));
+    const cropRes = await host.callTool(cropTool.fullName, {
+      imagePath: shotPath, x: 0, y: 0, width: 64, height: 64,
+    });
+    check('裁剪成功', cropRes.ok, cropRes.text);
+    // 清理测试产物
+    const fs = await import('node:fs/promises');
+    for (const p of [shotPath, cropRes.ok ? cropRes.text.trim() : null]) {
+      if (p) await fs.rm(p, { force: true }).catch(() => {});
+    }
+  }
 }
 
 console.log('\n== 2. 调用 set_wallpaper（故意传不存在的路径，应安全报错）==');
