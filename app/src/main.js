@@ -12,6 +12,7 @@ import { ActivityStore } from './lib/activity.js';
 import { ConfigStore } from './lib/config.js';
 import { CommandRunner } from './lib/execution.js';
 import { PluginHost, pluginFile } from './lib/mcp-host.js';
+import { PluginConfigStore } from './lib/plugin-config.js';
 import fsPaths from './lib/fs-paths.cjs';
 import { PermissionStore, scopeLabel, scopeDetail } from './lib/permissions.js';
 import { requestCompletion, Router } from './lib/router.js';
@@ -370,6 +371,7 @@ async function bootstrap() {
   const userData = app.getPath('userData');
   const config = new ConfigStore(rootDir, userData, safeStorage);
   await config.init();
+  const pluginConfigs = new PluginConfigStore(path.join(userData, 'plugin-config'), safeStorage);
   perms = new PermissionStore(path.join(userData, 'permissions.json'));
   await perms.load();
   activity = new ActivityStore(userData);
@@ -408,6 +410,7 @@ async function bootstrap() {
     },
     guardPath: path.join(srcDir, 'lib', 'fs-guard.cjs'),
     grantFileFor: snapshotFile,
+    runtimeConfig: (manifest) => pluginConfigs.runtime(manifest.name, manifest.config),
   });
   const router = new Router({ host, getConfig: () => config.effective() });
   const runner = new CommandRunner({ router, activity, redact: (value) => config.redact(value) });
@@ -451,6 +454,31 @@ async function bootstrap() {
     }
   });
   handleLauncher('activity', (options) => activity.list(options));
+  handleLauncher('plugin-config', async ({ name, generation } = {}) => {
+    const plugin = host.plugins.get(name);
+    if (!plugin?.manifest.config || plugin.generation !== generation || !host.unchanged(plugin)) {
+      return denied('插件已更新或移除，请刷新设置。');
+    }
+    try {
+      const spec = plugin.manifest.config;
+      const form = await pluginConfigs.describe(name, spec);
+      if (!host.unchanged(plugin)) return denied('插件已变更，请刷新设置。');
+      return { ok: true, ...form };
+    } catch (err) {
+      return denied(err.message);
+    }
+  });
+  handleLauncher('save-plugin-config', async ({ name, generation, changes } = {}) => {
+    try {
+      const updated = await host.saveConfiguration(name, generation, async (manifest) => {
+        await pluginConfigs.save(name, manifest.config, changes);
+        activity.record({ kind: 'system', title: `插件配置已保存 · ${name}` });
+      });
+      return { ok: true, state: updated?.state, error: updated?.error };
+    } catch (err) {
+      return denied(err.message);
+    }
+  });
   handleLauncher('permissions', () => ({
     plugins: host.getPlugins().map((p) => {
       const { manifest } = host.getByDir(p.dirName);

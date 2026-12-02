@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { knownScope } from './permissions.js';
+import { parsePluginConfig, PLUGIN_CONFIG_ENV } from './plugin-config.js';
 import paths from './fs-paths.cjs';
 
 const toolPrefix = (name) => name.replace(/-/g, '_');
@@ -35,15 +36,29 @@ function validateManifest(manifest) {
   for (const key of ['shortcuts', 'support_platforms']) {
     if (manifest[key] != null && !Array.isArray(manifest[key])) throw new Error(key + ' 应为数组');
   }
-  return { ...manifest, permissions, tool_permissions: manifest.tool_permissions ?? {} };
+  return { ...manifest, permissions, tool_permissions: manifest.tool_permissions ?? {}, config: parsePluginConfig(manifest.config) };
+}
+
+function redact(value, secrets) {
+  if (!secrets.length) return value;
+  if (typeof value === 'string') {
+    for (const key of secrets) value = value.replaceAll(key, '[已隐藏]');
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((item) => redact(item, secrets));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redact(item, secrets)]));
+  }
+  return value;
 }
 
 export class PluginHost {
   constructor({
     pluginsDir, log = console, onEvent = () => {}, onDirective = () => {}, onChange = () => {},
     onUnload = () => {}, gate = null, canStart = () => true, guardPath = null, fsGrants = null, grantFileFor = null,
+    runtimeConfig = () => null,
   }) {
-    Object.assign(this, { pluginsDir, log, onEvent, onDirective, onChange, onUnload, gate, canStart, guardPath, fsGrants, grantFileFor });
+    Object.assign(this, { pluginsDir, log, onEvent, onDirective, onChange, onUnload, gate, canStart, guardPath, fsGrants, grantFileFor, runtimeConfig });
     this.tools = new Map();
     this.plugins = new Map();
     this.directories = new Map();
@@ -64,6 +79,8 @@ export class PluginHost {
   getPlugins() {
     return [...this.plugins.values()].map(({ manifest, dirName, uiUrl, state, generation, error }) => ({
       dirName, uiUrl, state, generation, error,
+      configurable: Boolean(manifest.config),
+      hasUI: Boolean(manifest.ui),
       name: manifest.name,
       displayName: manifest.displayName || manifest.name,
       description: manifest.description || '',
@@ -92,6 +109,23 @@ export class PluginHost {
 
   reload(dirty = '*') {
     return this.#enqueue(() => this.#reconcile(dirty));
+  }
+
+  saveConfiguration(name, generation, save) {
+    return this.#enqueue(async () => {
+      const plugin = this.plugins.get(name);
+      if (!plugin?.manifest.config || plugin.generation !== generation || !this.unchanged(plugin)) {
+        throw new Error('插件已更新或移除，请刷新设置。');
+      }
+      await save(plugin.manifest);
+      try {
+        if (!['disabled', 'unsupported'].includes(plugin.state)) await this.#reconcile([plugin.dirName]);
+        return this.plugins.get(name) || { error: '在插件目录中找不到对应的插件。' };
+      } catch (err) {
+        this.#logError('应用插件配置失败 · ' + name, err);
+        return { error: '无法重新加载插件，可从托盘重试。' };
+      }
+    });
   }
 
   #enqueue(task) {
@@ -159,8 +193,14 @@ export class PluginHost {
         if (!platformSupported(manifest)) plugin.state = 'unsupported';
         else if (await this.canStart(plugin)) {
           if (!this.unchanged(plugin)) continue;
-          if (manifest.ui) plugin.uiUrl = pathToFileURL(await pluginFile(dir, manifest.ui)).href;
-          await this.#connect(plugin);
+          const runtime = await this.runtimeConfig(manifest);
+          if (!this.unchanged(plugin)) continue;
+          if (runtime && (runtime.missing.length || runtime.invalid.length || runtime.tooLarge)) {
+            plugin.state = 'configuration-required';
+          } else {
+            if (manifest.ui) plugin.uiUrl = pathToFileURL(await pluginFile(dir, manifest.ui)).href;
+            await this.#connect(plugin, runtime);
+          }
         }
         this.onEvent({ kind: 'system', title: '插件已发现 · ' + manifest.name, detail: plugin.state });
       } catch (err) {
@@ -171,13 +211,15 @@ export class PluginHost {
     this.onChange();
   }
 
-  async #connect(plugin) {
+  async #connect(plugin, runtime) {
     const { dir, manifest } = plugin;
     const entry = await pluginFile(dir, manifest.entry || 'index.js');
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
     for (const key of Object.keys(env)) {
-      if (['ZTOOL_API_KEY', 'OPENAI_API_KEY', 'NODE_OPTIONS'].includes(key.toUpperCase())) delete env[key];
+      if (['ZTOOL_API_KEY', 'OPENAI_API_KEY', 'NODE_OPTIONS', PLUGIN_CONFIG_ENV].includes(key.toUpperCase())) delete env[key];
     }
+    if (runtime) env[PLUGIN_CONFIG_ENV] = JSON.stringify(runtime.values);
+    plugin.secrets = [...(runtime?.secrets || [])].sort((a, b) => b.length - a.length);
     if (this.guardPath) {
       env.ZTOOL_FS_GRANTS = JSON.stringify(this.fsGrants?.(manifest.name, manifest) || { read: [], write: [] });
       env.ZTOOL_GRANT_FILE = this.grantFileFor?.(plugin) || '';
@@ -189,7 +231,7 @@ export class PluginHost {
       command: process.execPath,
       args: this.guardPath ? ['--require', this.guardPath, entry] : [entry],
       env,
-      stderr: 'inherit',
+      stderr: plugin.secrets.length ? 'ignore' : 'inherit',
     });
     try {
       await client.connect(transport, { timeout: 5000 });
@@ -200,8 +242,8 @@ export class PluginHost {
         this.tools.set(toolPrefix(manifest.name) + '__' + tool.name, {
           client, pluginName: manifest.name, dirName: plugin.dirName, toolName: tool.name,
           displayName: manifest.displayName || manifest.name,
-          description: '[' + (manifest.displayName || manifest.name) + '] ' + (tool.description || ''),
-          inputSchema: tool.inputSchema,
+          description: redact('[' + (manifest.displayName || manifest.name) + '] ' + (tool.description || ''), plugin.secrets),
+          inputSchema: redact(tool.inputSchema, plugin.secrets),
           scopes: Object.hasOwn(manifest.tool_permissions, tool.name) ? manifest.tool_permissions[tool.name] : manifest.permissions,
         });
       }
@@ -217,7 +259,7 @@ export class PluginHost {
       };
     } catch (err) {
       await client.close().catch(() => {});
-      throw err;
+      throw new Error(redact(err.message, plugin.secrets));
     }
   }
 
@@ -248,6 +290,8 @@ export class PluginHost {
 
   async callTool(fullName, args, { source = 'mcp', runId = null } = {}) {
     const t = this.tools.get(fullName);
+    const plugin = t && this.getByDir(t.dirName);
+    const secrets = plugin?.secrets || [];
     const started = Date.now();
     let result;
     try {
@@ -256,7 +300,6 @@ export class PluginHost {
           typeof fullName === 'string' && fullName.startsWith(toolPrefix(p.manifest.name) + '__'));
         throw new Error(unsupported ? '插件不支持当前平台。' : '工具当前不可用: ' + fullName);
       }
-      const plugin = this.getByDir(t.dirName);
       const denied = await this.gate?.(plugin, t.scopes, { source, args, tool: t.toolName });
       if (denied) throw new Error(denied);
       if (this.tools.get(fullName) !== t || !this.unchanged(plugin)) throw new Error('插件已更新或移除，请重试。');
@@ -272,6 +315,8 @@ export class PluginHost {
     } catch (err) {
       result = { ok: false, text: '调用失败: ' + err.message };
     }
+    result.text = redact(result.text, secrets);
+    if (result.structured) result.structured = redact(result.structured, secrets);
     this.onEvent({
       kind: 'plugin', title: t ? t.displayName + ' · ' + t.toolName : String(fullName),
       detail: result.ok ? '' : result.text, status: result.ok ? 'success' : 'error',

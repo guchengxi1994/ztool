@@ -32,6 +32,7 @@ Write-Output ("current=" + $sb.ToString())
 `;
 
 const SUPPORTED_EXT = new Set(['.jpg', '.jpeg', '.png', '.bmp']);
+const { thumbnailLimit = 60 } = JSON.parse(process.env.ZTOOL_PLUGIN_CONFIG || '{}');
 
 async function setWallpaper(imagePath) {
   const abs = path.resolve(imagePath);
@@ -82,7 +83,7 @@ server.tool(
 // 供插件 UI 列缩略图用：只读操作，返回 JSON 数组字符串
 server.tool(
   'list_images',
-  '列出指定文件夹（默认系统图片目录）中可用作壁纸的图片，按修改时间倒序，最多 60 张，返回 JSON 数组字符串',
+  '列出指定文件夹（默认系统图片目录）中可用作壁纸的图片，按修改时间倒序，返回 JSON 数组字符串',
   { folder: z.string().optional().describe('文件夹路径，不传则用系统图片目录') },
   async ({ folder }) => {
     try {
@@ -102,7 +103,7 @@ server.tool(
         if (st) files.push({ p: full, t: st.mtimeMs });
       }
       files.sort((a, b) => b.t - a.t);
-      return { content: [{ type: 'text', text: JSON.stringify(files.slice(0, 60).map((f) => f.p)) }] };
+      return { content: [{ type: 'text', text: JSON.stringify(files.slice(0, thumbnailLimit).map((f) => f.p)) }] };
     } catch (err) {
       return { content: [{ type: 'text', text: `列出图片失败: ${err.message}` }], isError: true };
     }

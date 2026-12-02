@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('ztool', {
   testSettings: (values) => ipcRenderer.invoke('ztool:test-settings', values),
   activity: (options) => ipcRenderer.invoke('ztool:activity', options),
   permissions: () => ipcRenderer.invoke('ztool:permissions'),
+  pluginConfig: (selection) => ipcRenderer.invoke('ztool:plugin-config', selection),
+  savePluginConfig: (payload) => ipcRenderer.invoke('ztool:save-plugin-config', payload),
   openPluginsFolder: () => ipcRenderer.invoke('ztool:open-plugins-folder'),
   decidePermission: (payload) => ipcRenderer.invoke('ztool:permission-decide', payload),
   onShown: (cb) => ipcRenderer.on('ztool:shown', () => cb()),

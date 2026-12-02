@@ -40,7 +40,14 @@ await execFileAsync('powershell.exe', ['-NoProfile', '-Command',
   { windowsHide: true, timeout: 15_000 });
 console.log('编辑态留证:', path.join(T, 'ztool-overlay-edit.png'));
 
-// Enter = 复制到剪贴板
+// 自动复制验证：尚未按 Enter，剪贴板应已有选区图
+const pre = path.join(T, 'ztool-clip-pre.png');
+await execFileAsync('powershell.exe', ['-STA', '-NoProfile', '-Command',
+  `Add-Type -AssemblyName System.Windows.Forms; $img = [System.Windows.Forms.Clipboard]::GetImage(); if ($img) { $img.Save('${pre.replace(/'/g, "''")}'); Write-Output ('size=' + $img.Width + 'x' + $img.Height) } else { Write-Output 'no-image' }`],
+  { windowsHide: true, timeout: 10_000 }).then(({ stdout }) => console.log('自动复制(Enter 前):', stdout.trim()));
+await fs.rm(pre, { force: true }).catch(() => {});
+
+// Enter = 复制并关闭
 await execFileAsync('powershell.exe', ['-NoProfile', '-Command',
   "(New-Object -ComObject WScript.Shell).SendKeys('{ENTER}')"], { windowsHide: true, timeout: 10_000 });
 await sleep(800);

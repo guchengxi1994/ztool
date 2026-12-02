@@ -43,6 +43,17 @@
     color: #fff; font: 14px "Segoe UI", "Microsoft YaHei UI", sans-serif;
     background: rgba(0, 0, 0, 0.6);
   }
+  #copyhint {
+    position: absolute;
+    display: none;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(52, 199, 89, 0.92);
+    color: #fff;
+    font: 12px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    pointer-events: none;
+  }
+  #toolbar button.active#autocopy { background: #34c759; }
 </style>
 </head>
 <body>
@@ -63,11 +74,14 @@
   <span class="sep"></span>
   <button id="undo" title="撤销 (Ctrl+Z)">↶</button>
   <span class="sep"></span>
+  <button id="autocopy" title="自动复制：选区确认 / 标注变更后立即写入剪贴板，可直接粘贴">📋</button>
+  <span class="sep"></span>
   <button id="cancel" title="取消 (Esc)">✕</button>
   <button id="copy" title="复制 (Enter)">⧉</button>
   <button id="save" title="保存">💾</button>
 </div>
 <input id="textinput" />
+<div id="copyhint">已复制到剪贴板</div>
 <div id="err"></div>
 
 <script>
@@ -85,6 +99,25 @@ let sel = null, hover = null, drag = null;
 let tool = null, color = '#ff3b30';
 let ops = [], current = null;
 let windows = [];
+// 默认自动复制：选区确认/标注变更后立即写剪贴板，可直接粘贴；工具栏 📋 可关
+let autoCopy = true;
+try { autoCopy = localStorage.getItem('ztool-shot-autocopy') !== '0'; } catch { /* 隐私模式等 */ }
+let hintTimer = null;
+
+function flashHint() {
+  const h = document.getElementById('copyhint');
+  h.style.display = 'block';
+  h.style.left = Math.min(sel.x, vw - 130) + 'px';
+  h.style.top = Math.max(4, sel.y - 30) + 'px';
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => { h.style.display = 'none'; }, 1200);
+}
+
+async function syncClipboard() {
+  if (!autoCopy || !sel) return;
+  await window.ztoolPlugin.clipboardImage(composite());
+  flashHint();
+}
 
 const norm = (a, b) => ({
   x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
@@ -216,6 +249,7 @@ function enterEdit() {
   redrawAnn();
   placeToolbar();
   render();
+  syncClipboard(); // 选区确认即入剪贴板
 }
 
 function composite() {
@@ -297,7 +331,7 @@ window.addEventListener('mouseup', (e) => {
     const meaningful = current.points ? current.points.length > 1
       : current.tool === 'arrow' ? Math.hypot(current.x2 - current.x1, current.y2 - current.y1) > 4
         : current.w > 3 && current.h > 3;
-    if (meaningful) ops.push(current);
+    if (meaningful) { ops.push(current); syncClipboard(); }
     current = null;
     redrawAnn(); render();
   }
@@ -312,6 +346,7 @@ textInput.addEventListener('keydown', (e) => {
     ops.push({ tool: 'text', color, text: textInput.value.trim(), x: +textInput.dataset.x, y: +textInput.dataset.y + 16 });
     textInput.style.display = 'none';
     redrawAnn(); render();
+    syncClipboard();
   } else if (e.key === 'Escape') {
     textInput.style.display = 'none';
   }
@@ -331,7 +366,15 @@ toolbar.querySelectorAll('[data-color]').forEach((b) => {
   };
 });
 toolbar.querySelector('[data-color="#ff3b30"]').classList.add('active');
-document.getElementById('undo').onclick = () => { ops.pop(); redrawAnn(); render(); };
+document.getElementById('undo').onclick = () => { ops.pop(); redrawAnn(); render(); syncClipboard(); };
+const autocopyBtn = document.getElementById('autocopy');
+autocopyBtn.classList.toggle('active', autoCopy);
+autocopyBtn.onclick = () => {
+  autoCopy = !autoCopy;
+  autocopyBtn.classList.toggle('active', autoCopy);
+  try { localStorage.setItem('ztool-shot-autocopy', autoCopy ? '1' : '0'); } catch { /* ignore */ }
+  if (autoCopy) syncClipboard();
+};
 document.getElementById('cancel').onclick = cancel;
 document.getElementById('copy').onclick = copy;
 document.getElementById('save').onclick = save;
@@ -339,7 +382,7 @@ document.getElementById('save').onclick = save;
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') cancel();
   else if (e.key === 'Enter' && phase === 'edit') copy();
-  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { ops.pop(); redrawAnn(); render(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { ops.pop(); redrawAnn(); render(); syncClipboard(); }
 });
 
 init();

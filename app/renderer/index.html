@@ -60,6 +60,7 @@
       <header class="subheader">
         <button id="plugin-back" class="button secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>返回</button>
         <h1 id="plugin-title"></h1>
+        <button id="open-plugin-config" class="button secondary plugin-config-button" type="button" hidden>插件配置</button>
       </header>
       <div id="plugin-content" class="plugin-content"></div>
     </section>
@@ -89,6 +90,14 @@
         <p id="settings-overrides" class="notice" hidden></p>
         <div class="form-footer"><p id="settings-feedback" role="status"></p><div class="form-buttons"><button id="test-settings" class="button secondary" type="button">测试连接</button><button class="button primary" type="submit">保存设置</button></div></div>
       </form>
+      <section id="plugin-config-section" class="plugin-config-section" aria-labelledby="plugin-config-title" hidden>
+        <div class="page-heading"><div><h2 id="plugin-config-title">插件配置</h2><p>为插件设置各自的服务地址、密钥和运行选项。</p></div></div>
+        <label class="field" for="plugin-config-select">插件<select id="plugin-config-select"></select></label>
+        <form id="plugin-config-form" class="settings-form" hidden>
+          <div id="plugin-config-fields" class="settings-form"></div>
+          <div class="form-footer"><p id="plugin-config-feedback" role="status"></p><button class="button primary" type="submit">保存插件配置</button></div>
+        </form>
+      </section>
       <div class="page-heading"><div><h2>插件权限</h2><p>插件目录变更会自动同步，权限可逐项撤销。</p></div><button id="open-plugins-folder" class="button secondary" type="button">打开插件目录</button></div>
       <p id="permission-feedback" class="muted" role="status"></p>
       <div id="permissions-list"></div>

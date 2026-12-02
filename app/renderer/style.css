@@ -155,6 +155,14 @@ select:focus, .field input:focus { outline: 2px solid #79a5eb; outline-offset: 1
 .storage-path .icon { width: 15px; height: 15px; }
 
 .settings-form { display: grid; gap: 11px; }
+.plugin-config-section { display: grid; gap: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.plugin-config-section > .field { max-width: 360px; }
+.plugin-config-section .config-boolean { display: flex; align-items: center; gap: 6px; }
+.plugin-config-section .field input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+#plugin-config-feedback { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+#plugin-config-feedback[data-status="error"] { color: var(--red); }
+#plugin-config-feedback[data-status="success"] { color: var(--green); }
+.plugin-config-button { margin-left: auto; }
 
 .permission-card {
   border: 1px solid rgba(0, 0, 0, 0.1);

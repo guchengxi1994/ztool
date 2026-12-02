@@ -1,6 +1,7 @@
 import { initActivity } from './views/activity.js';
 import { initSettings } from './views/settings.js';
 import { initPermissions } from './views/permissions.js';
+import { initPluginConfig } from './views/plugin-config.js';
 
 const byId = (id) => document.getElementById(id);
 const input = byId('input');
@@ -17,6 +18,7 @@ let openedPlugin;
 const activity = initActivity();
 const settings = initSettings(refreshStatus);
 const permissions = initPermissions();
+const pluginConfig = initPluginConfig();
 
 function icon(name) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -57,6 +59,7 @@ function setView(view) {
   if (view === 'settings') {
     settings.load();
     permissions.refresh();
+    pluginConfig.refresh(meta?.plugins || []);
   }
 }
 
@@ -77,6 +80,7 @@ async function refreshStatus() {
     key.hidden = !meta.shortcut;
     byId('shortcut-label').textContent = meta.shortcut ? '唤起工作台' : '快捷键不可用';
     renderPlugins();
+    if (activeView === 'settings') pluginConfig.refresh(meta.plugins);
   } catch {
     model.textContent = '状态获取失败';
     pluginList.replaceChildren(node('p', 'muted', '暂时无法读取插件列表。'));
@@ -95,11 +99,12 @@ function renderPlugins() {
     const glyph = { wallpaper: 'image', 'desktop-tidy': 'folder' }[plugin.name] || 'plugin';
     mark.append(icon(glyph));
     const ident = node('span', 'plugin-card-text');
-    const kind = plugin.uiUrl ? '独立界面' : 'MCP';
+    const kind = plugin.hasUI ? '独立界面' : 'MCP';
     ident.append(node('span', 'plugin-card-name', plugin.displayName), node('span', 'plugin-card-info', `${kind} · ${plugin.tools.length} 个工具`));
     if (plugin.state !== 'ready') {
       card.classList.add('unsupported');
-      ident.append(node('span', 'plugin-unsupported-badge', { unsupported: '当前平台不可用', disabled: '未启用', error: '加载失败', pending: '等待启用' }[plugin.state]));
+      const labels = { unsupported: '当前平台不可用', disabled: '未启用', error: '加载失败', pending: '等待启用', 'configuration-required': '待配置' };
+      ident.append(node('span', 'plugin-unsupported-badge', labels[plugin.state]));
     }
     card.append(mark, ident, icon('right'));
     card.addEventListener('click', () => openPlugin(plugin));
@@ -108,12 +113,18 @@ function renderPlugins() {
 }
 
 function openPlugin(plugin) {
+  if (plugin.state === 'configuration-required') {
+    showPluginConfig(plugin);
+    return;
+  }
   if (plugin.state !== 'ready') {
     showResult('error', plugin.error || (plugin.supported ? '可在设置 → 插件权限启用此插件。' : '此插件不支持当前平台。'));
     return;
   }
   openedPlugin = plugin.generation;
   byId('plugin-title').textContent = plugin.displayName;
+  byId('open-plugin-config').hidden = !plugin.configurable;
+  byId('open-plugin-config').onclick = () => showPluginConfig(plugin);
   pluginContent.replaceChildren();
   if (plugin.uiUrl) {
     const webview = document.createElement('webview');
@@ -130,6 +141,11 @@ function openPlugin(plugin) {
     renderToolList(plugin);
   }
   setView('plugin');
+}
+
+function showPluginConfig(plugin) {
+  setView('settings');
+  pluginConfig.refresh(meta?.plugins || [], plugin.name);
 }
 
 function renderToolList(plugin) {
@@ -171,7 +187,7 @@ async function submit(event) {
   event.preventDefault();
   const text = input.value.trim();
   if (!text || busy || composing) return;
-  const direct = meta?.plugins.find((plugin) => plugin.uiUrl &&
+  const direct = meta?.plugins.find((plugin) => (plugin.uiUrl || plugin.state === 'configuration-required') &&
     [plugin.displayName, plugin.name, plugin.dirName].some((value) => value.toLowerCase() === text.toLowerCase()));
   if (direct) {
     input.value = '';

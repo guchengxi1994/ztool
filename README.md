@@ -93,6 +93,35 @@ plugins/
 因为走的是标准 MCP，理论上任何现成的 MCP server 都能接进来——后续计划支持在
 `config.json` 里直接声明外部 MCP server 作为插件。
 
+## 插件配置契约
+
+插件在 `plugin.json` 声明 `config`，ztool 在「设置 → 插件配置」生成表单。纯 MCP 插件和带界面的插件都能使用。下面是文生图插件的一份配置示例。
+
+```json
+{
+  "config": {
+    "version": 1,
+    "fields": [
+      { "key": "baseUrl", "type": "url", "label": "服务地址", "required": true, "placeholder": "https://example.com/v1" },
+      { "key": "apiKey", "type": "secret", "label": "API Key", "required": true },
+      { "key": "model", "type": "text", "label": "模型", "required": true },
+      { "key": "timeoutSeconds", "type": "integer", "label": "超时秒数", "min": 1, "max": 300, "default": 60 },
+      { "key": "saveLocally", "type": "boolean", "label": "保存到本地", "default": false },
+      {
+        "key": "size", "type": "select", "label": "尺寸", "default": "1024x1024",
+        "options": [{ "value": "1024x1024", "label": "正方形" }, { "value": "1536x1024", "label": "横图" }]
+      }
+    ]
+  }
+}
+```
+
+- `version` 是表单契约版本。每个字段使用唯一的 `key`，并提供 `type` 和 `label`。可用 `description` 增加字段说明。当前支持 `text`、`url`、`secret`、`number`、`integer`、`boolean` 和 `select`。URL 须为 HTTP 或 HTTPS，请将凭据放在独立的 `secret` 字段。布尔值默认 `false`。
+- 插件进程从 `JSON.parse(process.env.ZTOOL_PLUGIN_CONFIG || '{}')` 读取配置对象。数值和布尔值保留原类型，空的可选项省略。插件界面需要调用服务时，可通过现有的 MCP 工具桥接由插件进程发起请求。
+- 必填项缺失时，工作台显示「待配置」，插件进程和工具会在配置齐全后启用。保存后只重启对应插件，并沿用其已有权限决定。停用状态需要在插件权限中重新启用。
+- 每个插件按 manifest 的 `name` 保存到用户数据目录的 `plugin-config/`。`secret` 通过 Electron `safeStorage` 加密，表单只显示密钥保存状态。留空保留密钥，勾选「清除已保存的密钥」可删除。字段的 `key` 和 `type` 保持一致时，已保存的值会在插件更新后继续使用。
+- 内置壁纸插件的「缩略图数量上限」使用同一契约，可作为实际例子。
+
 ## 插件自带 UI
 
 插件除了工具，还可以带一个交互界面（参考 `plugins/wallpaper/ui/`）：
@@ -156,7 +185,9 @@ plugins/
 参考实现：`plugins/screenshot/overlay.html` —— 微信级截屏编辑器
 （框选/选窗口/尺寸标签 + 矩形/椭圆/箭头/画笔/马赛克/文字 + 调色 + 撤销 +
 Enter 复制 / 双击复制 / 保存 / Esc 取消）。
-实机验证脚本：`scripts/demo-region.mjs`（模拟拖拽 + Enter + 剪贴板尺寸校验）。
+**默认自动复制**：选区确认即写入剪贴板（可直接粘贴），标注落笔/撤销/文字提交后
+同步刷新；工具栏 📋 开关（默认开，localStorage 记忆），关闭后回到 Enter/双击手动复制。
+实机验证脚本：`scripts/demo-region.mjs`（模拟拖拽 + Enter 前/后剪贴板尺寸校验）。
 
 ## 插件权限与热插拔
 

@@ -7,6 +7,20 @@
   "entry": "index.js",
   "ui": "ui/index.html",
   "support_platforms": ["win32"],
+  "config": {
+    "version": 1,
+    "fields": [
+      {
+        "key": "thumbnailLimit",
+        "type": "integer",
+        "label": "缩略图数量上限",
+        "description": "按修改时间从新到旧显示图片。留空恢复默认值 60。",
+        "default": 60,
+        "min": 1,
+        "max": 200
+      }
+    ]
+  },
   "permissions": ["system:wallpaper", "fs:read:pictures", "fs:pick:read"],
   "tool_permissions": {
     "list_images": ["fs:read:pictures"],
