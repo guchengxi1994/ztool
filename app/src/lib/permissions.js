@@ -18,6 +18,7 @@ export const SCOPES = {
   'fs:write': { label: '保存文件', detail: '通过保存对话框写入文件' },
   'window:open': { label: '打开原生窗口', detail: '创建置顶遮罩、图钉等窗口' },
   'system:wallpaper': { label: '修改壁纸', detail: '更改系统桌面壁纸' },
+  'system:power': { label: '电源计划', detail: '设置/取消定时关机（Windows 关机倒计时）与定时休眠（系统计划任务）' },
   'fs:pick:read': { label: '请求读取文件夹', detail: '仅访问你在系统对话框中选择的文件夹' },
   'fs:pick:write': { label: '请求写入文件夹', detail: '仅访问你在系统对话框中选择的文件夹' },
   'fs:read:pictures': { label: '读取图片目录', detail: '列出系统图片目录中的文件' },

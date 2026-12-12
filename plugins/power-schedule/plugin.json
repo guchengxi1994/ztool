@@ -1,0 +1,9 @@
+{
+  "name": "power-schedule",
+  "displayName": "电源计划",
+  "description": "Windows 定时关机 / 定时休眠：把“两小时后”“晚上 10 点”换算成倒计时（shutdown /s /t）或一次性系统计划任务，可查询、取消；ztool 退出后计划仍生效",
+  "version": "0.1.0",
+  "entry": "index.js",
+  "support_platforms": ["win32"],
+  "permissions": ["system:power"]
+}

@@ -349,5 +349,87 @@ const stubAgent = createDeepAgent({
 const inv = await stubAgent.invoke({ messages: [{ role: 'user', content: 'hi' }] });
 check('deepagents invoke 闭环', inv.messages[inv.messages.length - 1].content === 'ok');
 
+console.log('\n== 11. power-schedule：时间换算 + 定时关机/休眠（默认只预演，不动系统）==');
+const { parseTime, DEFAULT_SECONDS: POWER_DEFAULT } = await import('../plugins/power-schedule/time.js');
+const NOW = new Date(2026, 11, 12, 14, 30, 0);
+const secs = (text) => parseTime(text, NOW)?.seconds;
+const same = (text, expected) => parseTime(text, NOW)?.at?.getTime() === expected.getTime();
+const throws = (fn) => {
+  try {
+    fn();
+    return false;
+  } catch {
+    return true;
+  }
+};
+check('两小时后 -> 7200 秒', secs('两小时后') === 7200);
+check('整句里也能抽出来', secs('两小时后关机') === 7200 && secs('帮我90分钟以后关机') === 5400);
+check('小数 / 一个半 / 半', secs('1.5小时') === 5400 && secs('一个半小时') === 5400 && secs('半小时') === 1800);
+check('刻钟 / 复合 / 英文单位', secs('一刻钟') === 900 && secs('1小时30分钟') === 5400 && secs('2h 30m') === 9000);
+check('晚上10点 / 22:00 -> 当天 22:00', same('晚上10点', new Date(2026, 11, 12, 22, 0)) && same('22:00', new Date(2026, 11, 12, 22, 0)));
+check('已过的时刻顺延到明天', same('10点', new Date(2026, 11, 13, 10, 0)) && same('凌晨1点', new Date(2026, 11, 13, 1, 0)));
+check('“3点”优先理解为下午', same('3点', new Date(2026, 11, 12, 15, 0)));
+check(
+  '明天 / 早上 / 下午 / 半点',
+  same('明天晚上10点半', new Date(2026, 11, 13, 22, 30)) && same('明早8点', new Date(2026, 11, 13, 8, 0)) && same('下午3点', new Date(2026, 11, 12, 15, 0))
+);
+check('晚上12点 = 次日 0 点', same('晚上12点', new Date(2026, 11, 13, 0, 0)));
+check('带秒 / 明确日期', same('22:30:15', new Date(2026, 11, 12, 22, 30, 15)) && same('2026-12-25 08:00', new Date(2026, 11, 25, 8, 0)) && same('12月25日 8点', new Date(2026, 11, 25, 8, 0)));
+check('时刻换算成秒数', secs('晚上10点') === 27000);
+check(
+  '没给时间 -> null，“马上” -> 默认倒计时',
+  parseTime('', NOW) === null && parseTime('关机', NOW) === null && parseTime('定时关机', NOW) === null && secs('马上关机') === POWER_DEFAULT
+);
+check('认不出 / 超上限报错', throws(() => parseTime('abc', NOW)) && throws(() => parseTime('7200', NOW)) && throws(() => parseTime('2000000000秒', NOW)));
+
+const powerHost = new PluginHost({ pluginsDir: path.join(root, 'plugins'), log: { log() {}, warn() {}, error() {} } });
+await powerHost.init();
+const call = (tool, args) => powerHost.callTool(`power_schedule__${tool}`, args);
+const dry = await call('schedule_shutdown', { time: '两小时后', dryRun: true });
+check('预演：两小时后关机 -> shutdown /s /t 7200', dry.ok && /\/s \/t 7200\b/.test(dry.text), dry.text.replace(/\n/g, ' | '));
+const badTime = await call('schedule_shutdown', { time: '随便', dryRun: true });
+check('认不出的时间给出写法提示', !badTime.ok && /无法识别时间/.test(badTime.text), badTime.text);
+const hib = await call('schedule_hibernate', { time: '晚上10点', dryRun: true });
+check('预演：定时休眠 -> 计划任务 + shutdown /h', hib.ok && /shutdown \/h/.test(hib.text), hib.text);
+const noTime = await call('schedule_hibernate', { dryRun: true });
+check('休眠必须给出时间', !noTime.ok && /什么时候休眠/.test(noTime.text), noTime.text);
+for (const [text, expect] of [
+  ['两小时后关机', 'schedule_shutdown'],
+  ['晚上十点定时休眠', 'schedule_hibernate'],
+  ['取消关机', 'cancel_schedules'],
+  ['什么时候关机', 'list_schedules'],
+]) {
+  const m = matchTool(text, powerHost.getTools());
+  check(`离线匹配 "${text}" -> ${expect}`, m?.fullName === `power_schedule__${expect}`, `实际 ${m?.fullName ?? 'null'}`);
+}
+// 真实往返（会弹一次系统关机提示）：ZTOOL_TEST_POWER_LIVE=1 npm run test:plugins
+if (process.env.ZTOOL_TEST_POWER_LIVE === '1') {
+  try {
+    const first = await call('schedule_shutdown', { time: '45分钟' });
+    check('真实设置关机倒计时', first.ok, first.text);
+    const listed = await call('list_schedules', {});
+    check('列表能看到关机计划', listed.ok && /关机：/.test(listed.text) && /45 分钟|44 分钟/.test(listed.text), listed.text.replace(/\n/g, ' | '));
+    const again = await call('schedule_shutdown', { time: '50分钟' });
+    check('重复设置会替换旧倒计时', again.ok, again.text);
+    const cancelled = await call('cancel_schedules', { target: '关机' });
+    check('取消关机', cancelled.ok && /已取消关机倒计时/.test(cancelled.text), cancelled.text);
+    const idle = await call('cancel_schedules', { target: '关机' });
+    check('没有倒计时时取消是安全的', idle.ok && /没有进行中的关机倒计时/.test(idle.text), idle.text);
+    const task = await call('schedule_hibernate', { time: '3小时后' });
+    check('真实创建定时休眠任务', task.ok, task.text);
+    const withTask = await call('list_schedules', {});
+    check('列表能看到休眠计划', withTask.ok && /休眠：/.test(withTask.text) && !/休眠：无/.test(withTask.text), withTask.text.replace(/\n/g, ' | '));
+    const removed = await call('cancel_schedules', { target: '休眠' });
+    check('取消休眠任务', removed.ok && /已取消 1 个定时休眠计划/.test(removed.text), removed.text);
+    const after = await call('list_schedules', {});
+    check('休眠任务已清空', after.ok && /休眠：无/.test(after.text), after.text.replace(/\n/g, ' | '));
+  } finally {
+    // 兜底：插件路径失败也直接撤销关机，不留倒计时
+    await call('cancel_schedules', {}).catch(() => {});
+    await efAsync('shutdown.exe', ['/a'], { windowsHide: true }).catch(() => {});
+  }
+}
+await powerHost.shutdown();
+
 console.log(failed ? '\n存在失败项 ✗' : '\n全部通过 ✓');
 process.exit(failed ? 1 : 0);

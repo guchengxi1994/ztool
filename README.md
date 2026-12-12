@@ -47,7 +47,8 @@ app/
 
 plugins/
 ├── wallpaper/           改壁纸（Win32 SystemParametersInfoW，经 PowerShell 调用）
-└── desktop-tidy/        整理桌面（按类型归档，支持 dryRun 预演）
+├── desktop-tidy/        整理桌面（按类型归档，支持 dryRun 预演）
+└── power-schedule/      定时关机 / 定时休眠（shutdown /s /t + 一次性计划任务）
 ```
 
 关键设计：
@@ -221,6 +222,29 @@ Enter 复制 / 双击复制 / 保存 / Esc 取消）。
 - 迁移 macOS 时：把对应平台加进声明并实现平台层即可，UI 与策略层不用动
 
 示例夹具：`scripts/fixtures/darwin-only-plugin/`（仅 darwin，测试用）。
+
+## 电源计划插件（定时关机 / 定时休眠）
+
+`plugins/power-schedule/`（仅 Windows，权限 `system:power`）。时间随口说，插件负责换算：
+
+| 说法 | 换算 |
+|---|---|
+| “两小时后”“90分钟”“1.5小时”“一个半小时”“一刻钟”“2h 30m” | 时长 → 秒数 |
+| “22:00”“22:30:15”“晚上10点半”“八点一刻”“凌晨1点” | 时刻；今天已过则顺延到明天 |
+| “明天早上8点”“明晚10点”“后天”“12月25日 8点”“2026-12-25 08:00” | 带日期的时刻 |
+| 没说时间 | 关机默认 60 秒倒计时（`/t 0` 无法撤销）；休眠会要求补充时间 |
+
+- **定时关机** `schedule_shutdown`：系统自带的 `shutdown /s /t <秒数>`。Windows 弹倒计时提示，
+  ztool 退出后照样生效；到点会**强制关闭程序**，请提前保存。重复设置会替换旧倒计时。
+- **定时休眠** `schedule_hibernate`：`shutdown.exe` 的 `/h` 不能和 `/t` 组合，所以落成一次性
+  系统计划任务（`ztool_hibernate_*`）到点执行 `shutdown /h`，ztool 退出后仍生效；休眠未启用时
+  直接报错（`powercfg /h on` 开启），不会等到到点才静默失败。错过的任务不会补执行。
+- **取消** `cancel_schedules`：`shutdown /a` 撤销关机倒计时 + 删除休眠计划任务，可只取消一类。
+- **查看** `list_schedules`：休眠任务读自任务计划程序；关机倒计时 Windows 没有查询接口，
+  只能显示本次运行中由 ztool 设置的那一个（要撤销直接“取消关机”即可，不需要先查）。
+
+测试默认只预演（`dryRun`）不碰系统；真实往返会弹一次系统关机提示，需要显式开启：
+`ZTOOL_TEST_POWER_LIVE=1 npm run test:plugins`。
 
 ## 已知限制 / TODO
 
